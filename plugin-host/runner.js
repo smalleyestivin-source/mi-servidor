@@ -139,7 +139,7 @@ const configuracion = (seccion) => ({
 // ── El objeto "vscode" ──
 function espacio(ns, miembros) {
     const base = Object.create(null);
-    Object.assign(base, miembros);
+    Object.defineProperties(base, Object.getOwnPropertyDescriptors(miembros)); // conserva los "getters" (activeTextEditor, workspaceFolders...)
     return new Proxy(base, {
         get(t, p) {
             if (p in t) return t[p];
@@ -151,9 +151,15 @@ function espacio(ns, miembros) {
 }
 const mensaje = (nivel) => (texto, ...resto) => { poner({ tipo: 'mensaje', nivel, texto: String(texto).slice(0, 500), botones: resto.filter((x) => typeof x === 'string').slice(0, 4) }); return Promise.resolve(undefined); };
 let contadorBarra = 0;
+// Ampliación de la API (extras.js). Los ayudantes que se definen más abajo se pasan envueltos.
+const EX = require('./extras')({
+    Position, Range, Disposable, Selection, poner, registro, editorActual: () => editorActual, comoTexto: (c) => comoTexto(c),
+    llamarSeguro, crearDocumento, rango: (r) => rango(r), token: () => token(), coincide, jsonSeguro, parseSeguro: (t, d) => parseSeguro(t, d),
+});
 const vscode = {
     Disposable, EventEmitter, Position, Range, Selection, Uri, MarkdownString, SnippetString, CompletionItem, CompletionList, Hover, TextEdit,
-    Diagnostic, CompletionItemKind, DiagnosticSeverity, StatusBarAlignment,
+    Diagnostic, CompletionItemKind, DiagnosticSeverity, StatusBarAlignment, ...EX.clases,
+    l10n: EX.l10n,
     version: '1.90.0-codeide',
     window: espacio('window', {
         showInformationMessage: mensaje('info'), showWarningMessage: mensaje('aviso'), showErrorMessage: mensaje('error'),
@@ -163,6 +169,7 @@ const vscode = {
         get activeTextEditor() { return editorActual; },
     }),
     commands: espacio('commands', {
+        ...EX.commands,
         registerCommand: (nombre, fn) => { registro.comandos.set(String(nombre), fn); return new Disposable(() => registro.comandos.delete(String(nombre))); },
         executeCommand: (nombre, ...args) => {
             const f = registro.comandos.get(String(nombre));
@@ -172,6 +179,7 @@ const vscode = {
         getCommands: () => Promise.resolve([...registro.comandos.keys()]),
     }),
     languages: espacio('languages', {
+        ...EX.languages,
         registerCompletionItemProvider: (sel, prov, ...disparadores) => { const r = { sel, prov, disparadores }; registro.completion.push(r); return new Disposable(() => { registro.completion = registro.completion.filter((x) => x !== r); }); },
         registerHoverProvider: (sel, prov) => { const r = { sel, prov }; registro.hover.push(r); return new Disposable(() => { registro.hover = registro.hover.filter((x) => x !== r); }); },
         registerDocumentFormattingEditProvider: (sel, prov) => { const r = { sel, prov }; registro.formato.push(r); return new Disposable(() => { registro.formato = registro.formato.filter((x) => x !== r); }); },
@@ -183,6 +191,7 @@ const vscode = {
         }),
     }),
     workspace: espacio('workspace', {
+        ...EX.workspace,
         getConfiguration: configuracion,
         onDidChangeConfiguration: (fn) => { registro.config.push(fn); return new Disposable(() => { registro.config = registro.config.filter((x) => x !== fn); }); },
         onDidChangeTextDocument: (fn) => { registro.cambiar.push(fn); return new Disposable(() => { registro.cambiar = registro.cambiar.filter((x) => x !== fn); }); },
@@ -336,11 +345,11 @@ async function proveedor(tipo, d, pos, extra) {
         }
         return out;
     }
-    throw new Error('Tipo de proveedor desconocido: ' + tipo);
+    return EX.proveedor(tipo, { doc, p, extra });
 }
 
 async function manejar(m) {
-    if (m.editor) { const doc = crearDocumento(m.editor.documento || {}); editorActual = { document: doc, selection: new Selection(0, 0, 0, 0), viewColumn: 1 }; }
+    if (m.editor) { const doc = crearDocumento(m.editor.documento || {}); editorActual = EX.crearEditor(doc); }
     switch (m.t) {
         case 'activar': return activar();
         case 'comando': {
