@@ -4,11 +4,13 @@
 const API_SOPORTADA = {
     window: ['showInformationMessage', 'showWarningMessage', 'showErrorMessage', 'setStatusBarMessage',
         'createStatusBarItem', 'createOutputChannel', 'activeTextEditor'],
-    commands: ['registerCommand', 'executeCommand', 'getCommands'],
+    commands: ['registerCommand', 'executeCommand', 'getCommands', 'registerTextEditorCommand'],
     languages: ['registerCompletionItemProvider', 'registerHoverProvider',
-        'registerDocumentFormattingEditProvider', 'createDiagnosticCollection'],
+        'registerDocumentFormattingEditProvider', 'createDiagnosticCollection', 'registerDefinitionProvider',
+        'registerReferenceProvider', 'registerDocumentSymbolProvider', 'registerCodeActionsProvider',
+        'registerSignatureHelpProvider', 'registerDocumentRangeFormattingEditProvider'],
     workspace: ['getConfiguration', 'onDidChangeConfiguration', 'onDidChangeTextDocument',
-        'onDidOpenTextDocument', 'onDidSaveTextDocument', 'workspaceFolders', 'textDocuments'],
+        'onDidOpenTextDocument', 'onDidSaveTextDocument', 'workspaceFolders', 'textDocuments', 'applyEdit'],
     env: ['appName', 'language', 'machineId', 'sessionId', 'uriScheme'],
     extensions: ['getExtension', 'all'],
 };
