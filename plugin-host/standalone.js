@@ -2,6 +2,7 @@
 // Servicio SEPARADO para ejecutar plugins. Arranque:  node plugin-host/standalone.js
 // Recomendado: ponerlo en su propio servicio de Render, SIN claves de API ni bases de datos en su entorno.
 // Así, aunque un plugin lograra salirse del aislamiento, no encontraría nada que robar.
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
@@ -16,7 +17,9 @@ app.use(express.json({ limit: '2mb' }));
 
 attachPluginHost(app, { express, rateLimit });
 
-app.get('/', (req, res) => res.json({ nombre: 'CodeIDE · servidor de plugins aislados', salud: '/ph/salud', buscar: '/ph/buscar?q=…', instalados: '/ph/instalados' }));
+// Pantalla de plugins lista para usar (buscar, instalar, probar, quitar): abre la dirección del servicio en el navegador
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/info', (req, res) => res.json({ nombre: 'CodeIDE · servidor de plugins aislados', salud: '/ph/salud', buscar: '/ph/buscar?q=…', instalados: '/ph/instalados' }));
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use((req, res) => res.status(404).json({ ok: false, error: 'No encontrado' }));
 app.use((err, req, res, _next) => res.status(err.status || 400).json({ ok: false, error: err.type === 'entity.too.large' ? 'Archivo demasiado grande' : 'Petición inválida' }));

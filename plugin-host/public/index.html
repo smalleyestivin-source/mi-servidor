@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; connect-src 'self' https://mi-servidor-plugins.onrender.com; form-action 'none'; base-uri 'none'">
+<title>Plugins · CodeIDE</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#5b6575;--bd:#dde1e8;--ac:#2563eb;--ok:#15803d;--mal:#b91c1c;--av:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--tx:#e8ecf2;--mut:#9aa5b5;--bd:#2a313c;--ac:#6ea0ff;--ok:#4ade80;--mal:#f87171;--av:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:720px;margin:0 auto;padding:14px}
+h1{font-size:1.3rem;margin:6px 0 2px}h2{font-size:1.05rem;margin:22px 0 8px}
+.sub{color:var(--mut);font-size:.9rem;margin:0 0 12px}
+.estado{font-size:.85rem;padding:8px 10px;border-radius:10px;border:1px solid var(--bd);background:var(--card)}
+input,button,select{font:inherit;color:inherit}
+input[type=search],input[type=password]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--bd);background:var(--card)}
+.fila{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.chip{padding:8px 12px;border-radius:999px;border:1px solid var(--bd);background:var(--card);cursor:pointer;font-size:.85rem}
+.chip[aria-pressed=true]{background:var(--ac);color:#fff;border-color:var(--ac)}
+.btn{padding:11px 16px;border-radius:12px;border:0;background:var(--ac);color:#fff;font-weight:600;cursor:pointer;min-height:44px}
+.btn.sec{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.btn.mal{background:transparent;color:var(--mal);border:1px solid var(--mal)}
+.btn:disabled{opacity:.5}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.cab{display:flex;gap:10px;align-items:flex-start}
+.cab img{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--bd)}
+.cab .t{flex:1;min-width:0}.nom{font-weight:700;overflow-wrap:anywhere}.meta{color:var(--mut);font-size:.82rem}
+.desc{margin:6px 0;font-size:.92rem;overflow-wrap:anywhere}
+.ins{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.75rem;font-weight:700;border:1px solid currentColor}
+.n-ejecutable,.n-posible{color:var(--ok)}.n-parcial,.n-datos{color:var(--av)}.n-solo-catalogo,.n-bloqueado{color:var(--mal)}
+.msg{margin:8px 0;padding:10px;border-radius:10px;font-size:.88rem;border:1px solid var(--bd);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.ok{border-color:var(--ok)}.msg.mal{border-color:var(--mal)}.msg.av{border-color:var(--av)}
+.vacio{color:var(--mut);text-align:center;padding:18px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--mut);font-size:.85rem}
+.fila.cmds .btn{min-height:40px;padding:8px 12px;font-size:.88rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>🔌 Plugins de CodeIDE</h1>
+  <p class="sub">Los plugins se revisan e instalan en el servidor y corren aislados. Aquí no se ejecuta nada en tu navegador.</p>
+  <div class="estado" id="estado">Conectando con el servidor…</div>
+
+  <h2>Buscar</h2>
+  <form id="f" onsubmit="return false"><input type="search" id="q" placeholder="Ej.: python, tema oscuro, prettier…" autocomplete="off" enterkeyhint="search"></form>
+  <div class="fila" id="chips"></div>
+  <div id="resultados"></div>
+
+  <h2>Instalar desde un archivo</h2>
+  <div class="fila"><input type="file" id="archivo" accept=".vsix,.zip"><button class="btn sec" id="subir">Instalar archivo</button></div>
+  <div id="msgSubida"></div>
+
+  <h2>Instalados</h2>
+  <div id="instalados"><div class="vacio">Cargando…</div></div>
+
+  <h2>Opciones</h2>
+  <details><summary>Clave del servidor (solo si pusiste PH_APP_KEY)</summary>
+    <div class="fila"><input type="password" id="clave" placeholder="Clave" autocomplete="off"><button class="btn sec" id="guardaClave">Guardar</button></div>
+  </details>
+</main>
+<script>
+'use strict';
+var BASE = (function () { try { var b = localStorage.getItem('ph_base'); if (b) return b; } catch (e) {} return /^https?:$/.test(location.protocol) && /onrender\.com$|^localhost$|^127\./.test(location.hostname) ? '' : 'https://mi-servidor-plugins.onrender.com'; })();
+function $(id) { return document.getElementById(id); }
+function el(tag, props, kids) {
+  var e = document.createElement(tag);
+  for (var k in (props || {})) { if (k === 'class') e.className = props[k]; else if (k === 'text') e.textContent = props[k]; else e.setAttribute(k, props[k]); }
+  (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+  return e;
+}
+function clave() { try { return localStorage.getItem('ph_key') || ''; } catch (e) { return ''; } }
+function pedir(metodo, ruta, cuerpo, cab) {
+  var h = Object.assign({}, cab || {});
+  if (clave()) h['x-app-key'] = clave();
+  var body;
+  if (cuerpo && typeof cuerpo.byteLength === 'number') { h['Content-Type'] = 'application/octet-stream'; body = cuerpo; }
+  else if (cuerpo) { h['Content-Type'] = 'application/json'; body = JSON.stringify(cuerpo); }
+  var ctrl = new AbortController(); var t = setTimeout(function () { ctrl.abort(); }, 90000);
+  return fetch(BASE + ruta, { method: metodo, headers: h, body: body, signal: ctrl.signal }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (d) { d.__status = r.status; return d; });
+  }, function (e) { return { ok: false, error: e && e.name === 'AbortError' ? 'El servidor tardó demasiado (si estaba dormido, vuelve a intentarlo)' : 'No se pudo conectar con el servidor', __status: 0 }; }).then(function (d) { clearTimeout(t); return d; });
+}
+function aviso(cont, tipo, texto) { cont.textContent = ''; if (texto) cont.appendChild(el('div', { class: 'msg ' + tipo, text: texto })); }
+var NIVELES = { ejecutable: 'Se ejecuta', posible: 'Posible (se analiza)', parcial: 'Parcial', datos: 'Solo temas/snippets', 'solo-catalogo': 'Solo catálogo', bloqueado: 'Bloqueado' };
+function badge(nivel) { return el('span', { class: 'ins n-' + nivel, text: NIVELES[nivel] || nivel }); }
+
+// ── Estado ──
+pedir('GET', '/ph/salud').then(function (d) {
+  var e = $('estado');
+  if (!d.ok) { e.textContent = '❌ ' + (d.error || 'El servidor no responde'); return; }
+  e.textContent = (/permission/.test(d.aislamiento) ? '✅ Servidor listo · aislamiento activo' : '⚠️ Servidor sin aislamiento: no ejecutará plugins') + (d.claveRequerida ? ' · pide clave' : '') + ' · ' + d.node;
+});
+
+// ── Fuentes ──
+var FUENTES = [['todas', 'Todas'], ['openvsx', 'Open VSX'], ['packagecontrol', 'Sublime'], ['zed', 'Zed'], ['jetbrains', 'JetBrains'], ['eclipse', 'Eclipse']];
+var fuente = 'todas';
+FUENTES.forEach(function (f) {
+  var b = el('button', { class: 'chip', type: 'button', 'aria-pressed': String(f[0] === fuente), text: f[1] });
+  b.onclick = function () { fuente = f[0]; Array.prototype.forEach.call($('chips').children, function (c, i) { c.setAttribute('aria-pressed', String(FUENTES[i][0] === fuente)); }); if ($('q').value.trim().length > 1) buscar(); };
+  $('chips').appendChild(b);
+});
+
+// ── Buscar ──
+var turno = 0, espera = null;
+$('q').addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(buscar, 450); });
+$('f').addEventListener('submit', function () { clearTimeout(espera); buscar(); });
+function buscar() {
+  var q = $('q').value.trim(); var cont = $('resultados');
+  if (q.length < 2) { cont.textContent = ''; return; }
+  var mi = ++turno; cont.textContent = ''; cont.appendChild(el('div', { class: 'vacio', text: 'Buscando…' }));
+  pedir('GET', '/ph/buscar?q=' + encodeURIComponent(q) + (fuente !== 'todas' ? '&fuente=' + fuente : '')).then(function (d) {
+    if (mi !== turno) return;
+    cont.textContent = '';
+    if (!d.ok) { cont.appendChild(el('div', { class: 'msg mal', text: d.error || 'Falló la búsqueda' })); return; }
+    var errs = Object.keys(d.errores || {});
+    if (errs.length) cont.appendChild(el('div', { class: 'msg av', text: 'No respondieron: ' + errs.map(function (k) { return k + ' (' + d.errores[k] + ')'; }).join(', ') }));
+    var lista = (d.resultados || []).slice().sort(function (a, b) { return (b.compat.nivel !== 'solo-catalogo') - (a.compat.nivel !== 'solo-catalogo') || b.descargas - a.descargas; });
+    if (!lista.length) cont.appendChild(el('div', { class: 'vacio', text: 'Sin resultados' }));
+    lista.forEach(function (r) { cont.appendChild(tarjetaResultado(r)); });
+  });
+}
+function tarjetaResultado(r) {
+  var puede = r.compat.nivel !== 'solo-catalogo' && r.descarga;
+  var msg = el('div');
+  var img = r.icono ? el('img', { src: r.icono, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('div', { class: 'ico' });
+  var acc = el('div', { class: 'fila' });
+  if (puede) {
+    var b = el('button', { class: 'btn', type: 'button', text: 'Instalar' });
+    b.onclick = function () { b.disabled = true; b.textContent = 'Instalando…'; instalarUrl(r, msg).then(function () { b.disabled = false; b.textContent = 'Instalar'; }); };
+    acc.appendChild(b);
+  } else if (r.instalado) acc.appendChild(el('span', { class: 'meta', text: 'Ya está instalado en el servidor' }));
+  if (r.url) acc.appendChild(el('a', { class: 'btn sec', href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'Ver página', style: 'text-decoration:none;display:inline-block' }));
+  return el('div', { class: 'card' }, [
+    el('div', { class: 'cab' }, [img, el('div', { class: 't' }, [el('div', { class: 'nom', text: r.nombre }), el('div', { class: 'meta', text: [r.autor, r.version && 'v' + r.version, r.fuenteNombre, r.descargas ? r.descargas.toLocaleString('es') + ' descargas' : ''].filter(Boolean).join(' · ') })]), badge(r.compat.nivel)]),
+    el('div', { class: 'desc', text: r.descripcion }),
+    el('div', { class: 'meta', text: r.compat.motivo }), acc, msg,
+  ]);
+}
+
+// ── Instalar ──
+function informe(res) {
+  var p = res.plugin; var l = ['✅ Instalado: ' + p.nombre + ' (' + p.id + ')', 'Compatibilidad: ' + (NIVELES[p.compatibilidad.nivel] || p.compatibilidad.nivel) + ' — ' + p.compatibilidad.motivo];
+  if (p.permisos.length) l.push('Pide permisos: ' + p.permisos.join(', ') + ' (hoy el servidor los deniega siempre)');
+  if (p.hallazgos.length) l.push('Avisos:\n' + p.hallazgos.map(function (h) { return ' • ' + h.mensaje; }).join('\n'));
+  return l.join('\n');
+}
+function riesgoAlto(p) { return p.permisos.indexOf('red') >= 0 || p.permisos.indexOf('terminal') >= 0 || p.hallazgos.some(function (h) { return h.id === 'eval' || h.id === 'entorno' || h.id === 'ofuscado'; }); }
+function tras(res, cont) {
+  if (res.ok) {
+    if (riesgoAlto(res.plugin) && !confirm('"' + res.plugin.nombre + '" tiene señales de riesgo:\n\n' + res.plugin.hallazgos.map(function (h) { return '• ' + h.mensaje; }).join('\n') + '\n\n¿Mantenerlo instalado?')) {
+      return pedir('DELETE', '/ph/p/' + encodeURIComponent(res.plugin.id)).then(function () { aviso(cont, 'av', 'Instalación cancelada.'); cargarInstalados(); });
+    }
+    aviso(cont, res.plugin.veredicto === 'limpio' ? 'ok' : 'av', informe(res)); cargarInstalados(); return Promise.resolve();
+  }
+  var t = res.veredicto === 'bloqueado' ? '⛔ BLOQUEADO — parece robar datos o ser malware.\n' + (res.hallazgos || []).map(function (h) { return ' • ' + h.mensaje; }).join('\n') : '❌ ' + (res.error || res.mensaje || 'No se pudo instalar');
+  aviso(cont, 'mal', t); return Promise.resolve();
+}
+function instalarUrl(r, cont) {
+  aviso(cont, 'av', 'Descargando y revisando en el servidor…');
+  return pedir('POST', '/ph/instalar', { fuente: r.fuente, url: r.descarga, info: { nombre: r.nombre, version: r.version, descripcion: r.descripcion } }).then(function (res) { return tras(res, cont); });
+}
+$('subir').onclick = function () {
+  var f = $('archivo').files[0]; var cont = $('msgSubida');
+  if (!f) { aviso(cont, 'av', 'Elige primero un archivo .vsix o .zip'); return; }
+  if (!/\.(vsix|zip)$/i.test(f.name)) { aviso(cont, 'mal', 'Solo se aceptan .vsix o .zip'); return; }
+  if (f.size > 30 * 1024 * 1024) { aviso(cont, 'mal', 'El archivo pesa más de 30 MB'); return; }
+  aviso(cont, 'av', 'Subiendo y revisando…');
+  f.arrayBuffer().then(function (buf) { return pedir('POST', '/ph/instalar', buf, /sublime/i.test(f.name) ? { 'x-formato': 'sublime' } : {}); }).then(function (res) { return tras(res, cont); });
+};
+
+// ── Instalados ──
+function cargarInstalados() {
+  pedir('GET', '/ph/instalados').then(function (d) {
+    var c = $('instalados'); c.textContent = '';
+    if (!d.ok) { c.appendChild(el('div', { class: 'msg mal', text: d.error || 'No se pudo leer la lista' })); return; }
+    if (!d.plugins.length) { c.appendChild(el('div', { class: 'vacio', text: 'Todavía no hay plugins instalados' })); return; }
+    d.plugins.forEach(function (p) { c.appendChild(tarjetaInstalado(p)); });
+  });
+}
+function tarjetaInstalado(p) {
+  var msg = el('div'); var cmds = el('div', { class: 'fila cmds' });
+  (p.contribuciones.comandos || []).forEach(function (cm) {
+    if (!p.activable) return;
+    var b = el('button', { class: 'btn sec', type: 'button', text: '▶ ' + (cm.titulo || cm.comando) });
+    b.onclick = function () {
+      b.disabled = true; aviso(msg, 'av', 'Ejecutando en el servidor…');
+      pedir('POST', '/ph/p/' + encodeURIComponent(p.id) + '/comando', { comando: cm.comando, args: [] }).then(function (r) {
+        b.disabled = false;
+        var l = [];
+        (r.acciones || []).forEach(function (a) { if (a.tipo === 'mensaje') l.push('💬 ' + a.texto); else if (a.tipo === 'edicion') l.push('✏️ Pidió cambiar ' + a.ediciones.length + ' fragmento(s) de texto'); else if (a.tipo === 'salida') l.push('📄 ' + a.texto.trim()); else l.push('• ' + a.tipo); });
+        if (!r.ok) l.unshift('❌ ' + (r.error || 'Falló'));
+        else if (!l.length) l.push('✅ Listo (sin mensajes)');
+        (r.noSoportadas || []).forEach(function (n) { l.push('⚠️ Usa una API que aún no existe: ' + n); });
+        aviso(msg, r.ok ? 'ok' : 'mal', l.join('\n'));
+      });
+    };
+    cmds.appendChild(b);
+  });
+  var quitar = el('button', { class: 'btn mal', type: 'button', text: 'Quitar' });
+  quitar.onclick = function () { if (!confirm('¿Quitar "' + p.nombre + '"?')) return; pedir('DELETE', '/ph/p/' + encodeURIComponent(p.id)).then(function (r) { if (r.ok) cargarInstalados(); else aviso(msg, 'mal', r.error || 'No se pudo quitar'); }); };
+  var det = p.hallazgos.length ? el('details', null, [el('summary', { text: p.hallazgos.length + ' aviso(s)' }), el('div', { class: 'meta', text: p.hallazgos.map(function (h) { return '• ' + h.mensaje; }).join('\n'), style: 'white-space:pre-wrap' })]) : null;
+  return el('div', { class: 'card' }, [
+    el('div', { class: 'cab' }, [el('div', { class: 't' }, [el('div', { class: 'nom', text: p.nombre }), el('div', { class: 'meta', text: p.id + ' · v' + p.version })]), badge(p.compatibilidad.nivel)]),
+    el('div', { class: 'desc', text: p.descripcion }), el('div', { class: 'meta', text: p.compatibilidad.motivo }), det, cmds, el('div', { class: 'fila' }, [quitar]), msg,
+  ]);
+}
+cargarInstalados();
+
+// ── Clave opcional ──
+$('guardaClave').onclick = function () { try { localStorage.setItem('ph_key', $('clave').value); $('clave').value = ''; alert('Clave guardada en este navegador'); } catch (e) { alert('No se pudo guardar'); } };
+</script>
+</body>
+</html>
