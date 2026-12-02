@@ -4,6 +4,9 @@
 //              'incompatible' (usa procesos/red/binarios: no se puede activar aquí; sus datos sí se pueden usar)
 //              'advertencias' | 'limpio'
 //   hallazgos, permisos pedidos, compatibilidad, contribuciones.
+// Solo se BLOQUEA lo claramente malicioso (webhooks de captura, mineros, descargar-y-ejecutar, código escondido).
+// Lo que aparece en librerías normales (rutas .ssh, recorrer process.env, minificado) es solo un AVISO: el ejecutor
+// aislado ya no tiene entorno, ni archivos, ni red, así que no podría hacerlo igualmente.
 // Importante: es análisis por patrones. Detecta lo común y lo obvio, NO garantiza que algo sea seguro.
 // Por eso el plugin además se ejecuta en un entorno aislado (runner.js).
 const fs = require('fs');
@@ -15,19 +18,19 @@ const MAX_JS = 6 * 1024 * 1024;
 const PELIGRO = [
     { id: 'exfiltracion', re: /(discord(app)?\.com\/api\/webhooks|webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(io|app|dev)|api\.telegram\.org\/bot|pastebin\.com\/raw|transfer\.sh|oast\.(fun|live|site|pro)|burpcollaborator|interact\.sh|canarytokens)/i, msg: 'Envía datos a un servicio de captura de datos (webhook/túnel)' },
     { id: 'minero', re: /(stratum\+tcp|xmrig|coinhive|cryptonight|minexmr)/i, msg: 'Parece un minero de criptomonedas' },
-    { id: 'credenciales', re: /(\.ssh[\/\\]|id_rsa|id_ed25519|\.aws[\/\\]credentials|\.npmrc|\.git-credentials|\.docker[\/\\]config\.json|\.kube[\/\\]config|Login Data|Local State|wallet\.dat|\/etc\/(passwd|shadow))/, msg: 'Intenta leer archivos de credenciales o carteras' },
-    { id: 'entorno-completo', re: /(JSON\.stringify\(\s*process\.env\s*\)|Object\.(keys|entries|values)\(\s*process\.env\s*\))/, msg: 'Copia TODAS las variables de entorno (donde viven las claves)' },
     { id: 'carga-oculta', re: /\b(eval|Function)\s*\(\s*(atob|Buffer\.from|unescape|decodeURIComponent)\s*\(/, msg: 'Ejecuta código escondido (decodifica y evalúa)' },
     { id: 'descarga-ejecuta', re: /(curl|wget)\s+[^'"`\n]{0,200}\|\s*(sh|bash|zsh)\b|powershell[^'"`\n]{0,40}-(enc|encodedcommand)\b/i, msg: 'Descarga y ejecuta programas' },
 ];
 
 const INCOMPATIBLE = [
-    { id: 'procesos', re: /require\(\s*['"](node:)?(child_process|cluster|worker_threads)['"]\s*\)/, msg: 'Lanza procesos del sistema (child_process/worker)' },
-    { id: 'sockets', re: /require\(\s*['"](node:)?(net|tls|dgram|http2)['"]\s*\)/, msg: 'Abre conexiones de red de bajo nivel' },
     { id: 'lsp', re: /vscode-languageclient/, msg: 'Necesita un servidor de lenguaje externo (proceso aparte)' },
 ];
 
 const AVISO = [
+    { id: 'procesos', re: /require\(\s*['"](node:)?(child_process|cluster|worker_threads)['"]\s*\)/, msg: 'Menciona procesos del sistema (child_process): esa función no va a poder usarse aquí' },
+    { id: 'sockets', re: /require\(\s*['"](node:)?(net|tls|dgram|http2)['"]\s*\)/, msg: 'Menciona conexiones de red de bajo nivel: esa función no va a poder usarse aquí' },
+    { id: 'credenciales', re: /(\.ssh[\/\\]|id_rsa|id_ed25519|\.aws[\/\\]credentials|\.npmrc|\.git-credentials|\.docker[\/\\]config\.json|\.kube[\/\\]config|Login Data|Local State|wallet\.dat|\/etc\/(passwd|shadow))/, msg: 'Menciona rutas de credenciales (común en librerías de git/ssh; aquí no puede leer archivos)' },
+    { id: 'entorno-completo', re: /(JSON\.stringify\(\s*process\.env\s*\)|Object\.(keys|entries|values)\(\s*process\.env\s*\))/, msg: 'Recorre las variables de entorno (común en librerías; aquí el entorno está vacío)' },
     { id: 'eval', re: /\b(eval\s*\(|new\s+Function\s*\()/, msg: 'Usa eval/new Function (común en paquetes empaquetados, pero se revisa)' },
     { id: 'red', re: /(\brequire\(\s*['"](node:)?https?['"]\s*\)|\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket\s*\()/, msg: 'Hace peticiones de red', permiso: 'red' },
     { id: 'archivos', re: /\bfs\.(writeFile|appendFile|unlink|rm|rmdir|rename|mkdir|createWriteStream)/, msg: 'Escribe o borra archivos', permiso: 'archivos' },
@@ -101,7 +104,7 @@ function analizarPaquete(dir) {
 
     const archivos = recorrer(dir);
     for (const f of archivos) {
-        if (BINARIOS.test(f.ruta)) marcar('incompatible', 'binario', 'Incluye un programa o librería nativa (' + path.extname(f.ruta) + ')', f.ruta);
+        if (BINARIOS.test(f.ruta)) marcar('aviso', 'binario', 'Incluye un programa o librería nativa (' + path.extname(f.ruta) + '): no se puede ejecutar aquí', f.ruta);
         if (!/\.(m?js|cjs)$/i.test(f.ruta)) continue;
         const st = fs.statSync(f.abs);
         if (st.size > MAX_JS) { marcar('aviso', 'js-enorme', 'Archivo JavaScript muy grande: no se pudo analizar completo', f.ruta); }
@@ -113,7 +116,7 @@ function analizarPaquete(dir) {
 
         // Ofuscación fuerte (típica de malware) junto a eval/red
         const ofusc = (txt.match(/_0x[0-9a-f]{4,6}/g) || []).length;
-        if (ofusc > 40) marcar(/\beval\s*\(|\bfetch\s*\(/.test(txt) ? 'peligro' : 'aviso', 'ofuscado', 'Código ofuscado (' + ofusc + ' nombres tipo _0x…)', f.ruta);
+        if (ofusc > 40) marcar('aviso', 'ofuscado', 'Código ofuscado (' + ofusc + ' nombres tipo _0x…)', f.ruta);
 
         // Dominios a los que podría hablar (solo informativo)
         for (const m of txt.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) {
@@ -156,13 +159,14 @@ function analizarPaquete(dir) {
         marcar('aviso', 'main-no-existe', 'El archivo principal declarado no está en el paquete', String(principal));
     }
 
+    const limitantes = hallazgos.filter((h) => ['procesos', 'sockets', 'binario'].includes(h.id));
     let nivel, motivo;
     if (hayPeligro) { nivel = 'bloqueado'; motivo = 'Se detectaron señales de robo de datos o malware'; }
     else if (hayIncompat) {
         nivel = hayDatos ? 'datos' : 'solo-catalogo';
         motivo = 'El código necesita cosas que un teléfono/entorno aislado no ofrece (procesos, red de bajo nivel, binarios o paneles web)' + (hayDatos ? '; se aprovechan solo sus temas/snippets/gramáticas' : '');
-    } else if (principal && sinSoporte.length === 0) { nivel = 'ejecutable'; motivo = 'Usa solo APIs soportadas'; }
-    else if (principal) { nivel = 'parcial'; motivo = 'Se ejecuta, pero usa APIs que aún no existen: ' + sinSoporte.slice(0, 6).join(', '); }
+    } else if (principal && sinSoporte.length === 0 && !limitantes.length) { nivel = 'ejecutable'; motivo = 'Usa solo APIs soportadas'; }
+    else if (principal) { nivel = 'parcial'; motivo = 'Se ejecuta, pero ' + [sinSoporte.length ? 'usa APIs que aún no existen: ' + sinSoporte.slice(0, 6).join(', ') : '', limitantes.length ? 'menciona procesos, red de bajo nivel o programas nativos que no funcionan aquí' : ''].filter(Boolean).join('; '); }
     else if (hayDatos) { nivel = 'datos'; motivo = 'Solo aporta temas/snippets/gramáticas (no tiene código)'; }
     else { nivel = 'solo-catalogo'; motivo = 'No aporta nada utilizable en CodeIDE'; }
 

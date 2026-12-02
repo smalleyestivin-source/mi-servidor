@@ -8,26 +8,28 @@ const catalogos = require('./catalogos');
 
 const HOSTS_DESCARGA = new Set(['open-vsx.org', 'openvsxorg.blob.core.windows.net', 'github.com', 'codeload.github.com',
     'objects.githubusercontent.com', 'raw.githubusercontent.com', 'gitlab.com', 'bitbucket.org']);
-const MAX_DESCARGA = 30 * 1024 * 1024;
+// GitHub cambia a menudo el servidor de descargas de sus archivos: se aceptan todos los *.githubusercontent.com
+const hostPermitido = (h) => HOSTS_DESCARGA.has(h) || h.endsWith('.githubusercontent.com') || h.endsWith('.open-vsx.org');
+const MAX_DESCARGA = 60 * 1024 * 1024;
 
 // Descarga segura: solo https, solo sitios de la lista, redirecciones revisadas una a una, tamaño máximo.
 async function descargar(urlInicial) {
     let url = String(urlInicial || '');
     for (let salto = 0; salto < 5; salto++) {
         let u; try { u = new URL(url); } catch (_) { throw Object.assign(new Error('URL inválida'), { status: 400 }); }
-        if (u.protocol !== 'https:' || !HOSTS_DESCARGA.has(u.hostname.toLowerCase()) || u.port) throw Object.assign(new Error('Descarga no permitida desde: ' + u.hostname), { status: 400 });
-        const r = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': 'CodeIDE-PluginHost/1.0' }, signal: AbortSignal.timeout(30000) });
+        if (u.protocol !== 'https:' || !hostPermitido(u.hostname.toLowerCase()) || u.port) throw Object.assign(new Error('Descarga no permitida desde: ' + u.hostname), { status: 400 });
+        const r = await fetch(u, { redirect: 'manual', headers: { 'User-Agent': 'CodeIDE-PluginHost/1.0' }, signal: AbortSignal.timeout(80000) });
         if ([301, 302, 303, 307, 308].includes(r.status)) { url = new URL(r.headers.get('location') || '', u).toString(); continue; }
         if (!r.ok) throw Object.assign(new Error('La descarga respondió ' + r.status), { status: 502 });
         const largo = Number(r.headers.get('content-length') || 0);
-        if (largo > MAX_DESCARGA) throw Object.assign(new Error('El paquete es demasiado grande (máx. 30 MB)'), { status: 413 });
+        if (largo > MAX_DESCARGA) throw Object.assign(new Error('El paquete es demasiado grande (máx. 60 MB)'), { status: 413 });
         const partes = []; let total = 0;
         const lector = r.body.getReader();
         for (;;) {
             const { done, value } = await lector.read();
             if (done) break;
             total += value.length;
-            if (total > MAX_DESCARGA) { try { await lector.cancel(); } catch (_) {} throw Object.assign(new Error('El paquete es demasiado grande (máx. 30 MB)'), { status: 413 }); }
+            if (total > MAX_DESCARGA) { try { await lector.cancel(); } catch (_) {} throw Object.assign(new Error('El paquete es demasiado grande (máx. 60 MB)'), { status: 413 }); }
             partes.push(Buffer.from(value));
         }
         return Buffer.concat(partes);
@@ -82,12 +84,14 @@ function attachPluginHost(app, deps) {
             const fuente = String(req.body.fuente || 'openvsx');
             if (['zed', 'jetbrains', 'eclipse'].includes(fuente)) return res.status(409).json({ ok: false, veredicto: 'solo-catalogo', error: 'Los plugins de ' + catalogos.FUENTES[fuente].nombre + ' no se pueden ejecutar en CodeIDE. Puedes ver su página, pero no instalarlos.', compat: catalogos.FUENTES[fuente].compat });
             if (!catalogos.FUENTES[fuente]) return res.status(400).json({ ok: false, error: 'Fuente desconocida' });
-            buf = await descargar(req.body.url);
+            try { buf = await descargar(req.body.url); }
+            catch (e) { console.log('[instalar] ' + fuente + ' ' + String(req.body.url).slice(0, 120) + ' → DESCARGA FALLÓ: ' + e.message); throw e; }
             opciones = { fuente, publicar, formato: fuente === 'packagecontrol' ? 'sublime' : 'vscode', info: req.body.info && typeof req.body.info === 'object' ? { nombre: req.body.info.nombre, version: req.body.info.version, descripcion: req.body.info.descripcion } : {} };
         } else return res.status(400).json({ ok: false, error: 'Manda el archivo (octet-stream) o JSON con { fuente, url }' });
         let r;
         try { r = host.instalar(buf, opciones); }
-        catch (e) { return res.status(e.status || 422).json({ ok: false, error: String((e && e.message) || e).slice(0, 300) }); } // paquete roto o con rutas peligrosas
+        catch (e) { console.log('[instalar] ' + opciones.fuente + ' (' + buf.length + ' bytes) → PAQUETE RECHAZADO: ' + e.message); return res.status(e.status || 422).json({ ok: false, error: String((e && e.message) || e).slice(0, 300) }); } // paquete roto o con rutas peligrosas
+        console.log('[instalar] ' + opciones.fuente + ' → ' + (r.ok ? 'OK ' + r.plugin.id + ' [' + r.plugin.veredicto + '/' + r.plugin.compatibilidad.nivel + ']' : String(r.veredicto) + ' ' + (r.hallazgos || []).map((h) => h.id).join(',')));
         res.status(r.ok ? 200 : (r.veredicto === 'bloqueado' ? 422 : 409)).json(r);
     });
     app.post(base + '/instalar', lInstalar, exigirClave, crudo, instalar(false));

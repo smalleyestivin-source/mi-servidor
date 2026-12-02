@@ -7,16 +7,16 @@ const path = require('path');
 const zlib = require('zlib');
 
 const LIM = {
-    maxZip: 30 * 1024 * 1024,         // tamaño del archivo subido
-    maxTotal: 150 * 1024 * 1024,      // todo descomprimido
+    maxZip: 60 * 1024 * 1024,         // tamaño del archivo subido
+    maxTotal: 300 * 1024 * 1024,      // todo descomprimido
     maxArchivo: 25 * 1024 * 1024,     // un solo archivo descomprimido
-    maxEntradas: 5000,
+    maxEntradas: 20000,               // los plugins reales con node_modules traen miles de archivos
     maxRatio: 200,                    // descomprimido / comprimido (solo a partir de 1 MB)
 };
 
 function leerEntradas(buf) {
     if (!Buffer.isBuffer(buf) || buf.length < 22) throw new Error('No es un ZIP válido');
-    if (buf.length > LIM.maxZip) throw new Error('El paquete es demasiado grande (máx. 30 MB)');
+    if (buf.length > LIM.maxZip) throw new Error('El paquete es demasiado grande (máx. 60 MB)');
     // Fin del directorio central (EOCD): se busca desde el final
     let eocd = -1;
     for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
