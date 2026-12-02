@@ -9,7 +9,8 @@ const catalogos = require('./catalogos');
 const HOSTS_DESCARGA = new Set(['open-vsx.org', 'openvsxorg.blob.core.windows.net', 'github.com', 'codeload.github.com',
     'objects.githubusercontent.com', 'raw.githubusercontent.com', 'gitlab.com', 'bitbucket.org']);
 // GitHub cambia a menudo el servidor de descargas de sus archivos: se aceptan todos los *.githubusercontent.com
-const hostPermitido = (h) => HOSTS_DESCARGA.has(h) || h.endsWith('.githubusercontent.com') || h.endsWith('.open-vsx.org');
+// Open VSX redirige sus descargas a openvsx.eclipsecontent.org (servidor oficial de la Fundación Eclipse)
+const hostPermitido = (h) => HOSTS_DESCARGA.has(h) || h.endsWith('.githubusercontent.com') || h.endsWith('.open-vsx.org') || h.endsWith('.eclipsecontent.org');
 const MAX_DESCARGA = 60 * 1024 * 1024;
 
 // Descarga segura: solo https, solo sitios de la lista, redirecciones revisadas una a una, tamaño máximo.
