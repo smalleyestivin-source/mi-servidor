@@ -49,6 +49,7 @@ class PluginHost {
         const tmp = fs.mkdtempSync(path.join(DATA_DIR, 'tmp', 'i-'));
         try {
             let carpeta = tmp;
+            let omitidos = [];
             if (opciones.formato === 'sublime') {
                 const crudo = fs.mkdtempSync(path.join(DATA_DIR, 'tmp', 's-'));
                 try {
@@ -61,9 +62,14 @@ class PluginHost {
             } else {
                 const nombres = leerEntradas(buf).map((e) => e.nombre.replace(/\\/g, '/'));
                 const esVsix = nombres.some((n) => n === 'extension/package.json');
-                extraerZip(buf, tmp, esVsix ? { prefijo: 'extension/' } : {});
+                omitidos = extraerZip(buf, tmp, esVsix ? { prefijo: 'extension/' } : {}).omitidos || [];
             }
             const analisis = analizarPaquete(carpeta);
+            if (omitidos.length) {
+                analisis.hallazgos.push({ nivel: 'aviso', id: 'binario-omitido', mensaje: 'Se omitió ' + omitidos.length + ' programa(s) nativo(s) muy grande(s) que no se pueden ejecutar aquí: ' + omitidos.slice(0, 3).join(', '), archivo: omitidos[0] });
+                if (analisis.veredicto === 'limpio') analisis.veredicto = 'advertencias';
+                if (analisis.compatibilidad.nivel === 'ejecutable') analisis.compatibilidad = { nivel: 'parcial', motivo: 'Se ejecuta, pero trae programas nativos que no funcionan aquí (por ejemplo ' + omitidos[0] + ')' };
+            }
             if (analisis.veredicto === 'bloqueado') {
                 return { ok: false, veredicto: 'bloqueado', mensaje: 'Plugin bloqueado: se detectaron señales de robo de datos o malware. No se instaló.', hallazgos: analisis.hallazgos, compatibilidad: analisis.compatibilidad };
             }

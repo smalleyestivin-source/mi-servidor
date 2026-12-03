@@ -66,6 +66,7 @@ function extraerZip(buf, destino, opciones = {}) {
     fs.mkdirSync(raiz, { recursive: true });
     let totalBytes = 0;
     const archivos = [];
+    const omitidos = []; // programas nativos enormes: no se pueden ejecutar aquí, así que se saltan en vez de rechazar todo el plugin
 
     for (const e of entradas) {
         if (e.nombre.endsWith('/')) continue; // carpeta
@@ -74,10 +75,6 @@ function extraerZip(buf, destino, opciones = {}) {
         if (e.flags & 1) throw new Error('El paquete tiene archivos cifrados');
         if (((e.attrExt >>> 16) & 0xf000) === 0xa000) throw new Error('El paquete contiene enlaces simbólicos');
         if (e.metodo !== 0 && e.metodo !== 8) throw new Error('Método de compresión no soportado');
-        if (e.size > LIM.maxArchivo) throw new Error('Un archivo del paquete es demasiado grande: ' + limpio.slice(0, 60));
-        totalBytes += e.size;
-        if (totalBytes > LIM.maxTotal) throw new Error('El paquete descomprimido es demasiado grande');
-        if (e.size > 1024 * 1024 && e.comp > 0 && e.size / e.comp > LIM.maxRatio) throw new Error('Compresión sospechosa (posible bomba ZIP)');
 
         // Si hay prefijo, solo se extrae lo que está dentro de él (el resto, p. ej. [Content_Types].xml, se ignora)
         let rel = limpio;
@@ -86,6 +83,16 @@ function extraerZip(buf, destino, opciones = {}) {
             rel = limpio.slice(prefijo.length);
             if (!rel) continue;
         }
+
+        // Un archivo gigante que NO es código ni datos (ej. bin/pyrefly) es un programa nativo: se omite.
+        if (e.size > LIM.maxArchivo) {
+            if (/\.(m?js|cjs|json)$/i.test(rel)) throw new Error('Un archivo del paquete es demasiado grande: ' + rel.slice(0, 60));
+            omitidos.push(rel);
+            continue;
+        }
+        totalBytes += e.size;
+        if (totalBytes > LIM.maxTotal) throw new Error('El paquete descomprimido es demasiado grande');
+        if (e.size > 1024 * 1024 && e.comp > 0 && e.size / e.comp > LIM.maxRatio) throw new Error('Compresión sospechosa (posible bomba ZIP)');
 
         // Cabecera local → dónde empiezan los datos
         const o = e.offLocal;
@@ -102,7 +109,7 @@ function extraerZip(buf, destino, opciones = {}) {
         fs.writeFileSync(salida, datos, { mode: 0o644 });
         archivos.push({ ruta: rel, bytes: datos.length });
     }
-    return { archivos, totalBytes };
+    return { archivos, totalBytes, omitidos };
 }
 
 module.exports = { extraerZip, leerEntradas, LIM };

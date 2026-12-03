@@ -19,6 +19,8 @@ attachPluginHost(app, { express, rateLimit });
 
 // Pantalla de plugins lista para usar (buscar, instalar, probar, quitar): abre la dirección del servicio en el navegador
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+// Mini editor de prueba: escribes código, usas los plugins y ves cada paso de su ejecución
+app.get('/ide', (req, res) => res.sendFile(path.join(__dirname, 'public', 'ide.html')));
 app.get('/info', (req, res) => res.json({ nombre: 'CodeIDE · servidor de plugins aislados', salud: '/ph/salud', buscar: '/ph/buscar?q=…', instalados: '/ph/instalados' }));
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use((req, res) => res.status(404).json({ ok: false, error: 'No encontrado' }));
