@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self' https://mi-servidor-plugins.onrender.com; form-action 'none'; base-uri 'none'">
+<title>Mini editor · CodeIDE</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#5b6575;--bd:#cfd5de;--ac:#2563eb;--ok:#15803d;--mal:#b91c1c;--av:#b45309;--ed:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--tx:#e8ecf2;--mut:#9aa5b5;--bd:#2a313c;--ac:#6ea0ff;--ok:#4ade80;--mal:#f87171;--av:#fbbf24;--ed:#10141a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:980px;margin:0 auto;padding:10px}
+h1{font-size:1.15rem;margin:4px 0}.sub{color:var(--mut);font-size:.85rem;margin:0 0 8px}
+a{color:var(--ac)}
+.barra{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+select,button{font:inherit;color:inherit}
+select{padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(--card)}
+.b{padding:8px 11px;border-radius:9px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;min-height:38px}
+.b.p{background:var(--ac);color:#fff}.b:disabled{opacity:.5}
+.editor{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--ed);height:300px}
+#gutter{margin:0;padding:8px 6px;min-width:46px;text-align:right;color:var(--mut);background:var(--card);border-right:1px solid var(--bd);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow:hidden;white-space:pre;user-select:none}
+#ed{flex:1;border:0;outline:0;resize:none;padding:8px;background:transparent;color:var(--tx);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}
+.estado{display:flex;gap:12px;flex-wrap:wrap;font-size:.8rem;color:var(--mut);padding:6px 4px}
+#tabs{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 0}
+.tab{padding:8px 11px;border:1px solid var(--bd);border-bottom:0;border-radius:9px 9px 0 0;background:var(--card);cursor:pointer;font-size:.85rem}
+.tab[aria-selected=true]{background:var(--ac);color:#fff;border-color:var(--ac)}
+#panel{border:1px solid var(--bd);border-radius:0 10px 10px 10px;background:var(--card);padding:10px;min-height:150px;max-height:340px;overflow:auto}
+.item{padding:8px;border-bottom:1px solid var(--bd);cursor:pointer;overflow-wrap:anywhere}.item:last-child{border:0}.item:hover{background:rgba(127,127,127,.12)}
+.mut{color:var(--mut);font-size:.82rem}.mal{color:var(--mal)}.ok{color:var(--ok)}.av{color:var(--av)}
+.log{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:3px 0;border-bottom:1px dotted var(--bd)}
+.vacio{color:var(--mut);padding:12px;text-align:center}
+.sel{background:rgba(37,99,235,.18);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <h1>🧪 Mini editor de CodeIDE</h1>
+  <p class="sub">Aquí ves los plugins trabajando de verdad: lo que escribes se manda al servidor, el plugin responde desde su entorno aislado y la pestaña <b>Registro</b> te muestra cada paso. · <a href="/">← Instalar plugins</a></p>
+
+  <div class="barra">
+    <select id="muestra" aria-label="Archivo"></select>
+    <select id="lang" aria-label="Lenguaje"></select>
+    <button class="b p" id="bCompletar">Autocompletar</button>
+    <button class="b" id="bHover">Ayuda</button>
+    <button class="b" id="bDef">Definición</button>
+    <button class="b" id="bRef">Referencias</button>
+    <button class="b" id="bSim">Símbolos</button>
+    <button class="b" id="bAcc">Arreglos</button>
+    <button class="b" id="bFirma">Firma</button>
+    <button class="b" id="bFormato">Formatear</button>
+    <button class="b p" id="bGuardar">Guardar (avisos)</button>
+  </div>
+
+  <div class="editor"><pre id="gutter">1</pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
+  <div class="estado"><span id="cursor">Ln 1, Col 1</span><span id="barraPlugins"></span><span id="aviso"></span></div>
+
+  <div id="tabs" role="tablist"></div>
+  <section id="panel"></section>
+</main>
+<script>
+'use strict';
+const BASE = (() => { try { const b = localStorage.getItem('ph_base'); if (b) return b; } catch (e) {} return /^https?:$/.test(location.protocol) && /onrender\.com$|^localhost$|^127\./.test(location.hostname) ? '' : 'https://mi-servidor-plugins.onrender.com'; })();
+const $ = (id) => document.getElementById(id);
+function el(tag, props, kids) { const e = document.createElement(tag); for (const k in (props || {})) { if (k === 'class') e.className = props[k]; else if (k === 'text') e.textContent = props[k]; else e.setAttribute(k, props[k]); } (kids || []).forEach((c) => { if (c) e.appendChild(c); }); return e; }
+const clave = () => { try { return localStorage.getItem('ph_key') || ''; } catch (e) { return ''; } };
+
+// ── Funciones puras (se prueban aparte) ──
+function posAOffset(t, l, c) { const ls = t.split('\n'); const li = Math.max(0, Math.min(ls.length - 1, l)); let o = 0; for (let i = 0; i < li; i++) o += ls[i].length + 1; return o + Math.max(0, Math.min(ls[li].length, c)); }
+function offsetAPos(t, off) { off = Math.max(0, Math.min(t.length, off)); const antes = t.slice(0, off).split('\n'); return { l: antes.length - 1, c: antes[antes.length - 1].length }; }
+function aplicarCambios(t, ediciones) {
+  const xs = ediciones.filter((e) => e.rango).map((e) => ({ a: posAOffset(t, e.rango.ini.l, e.rango.ini.c), b: posAOffset(t, e.rango.fin.l, e.rango.fin.c), s: String(e.texto) })).sort((p, q) => q.a - p.a);
+  for (const x of xs) t = t.slice(0, x.a) + x.s + t.slice(x.b);
+  return t;
+}
+function sinMarcadores(s) { return String(s).replace(/\$\{\d+:([^}]*)\}/g, '$1').replace(/\$\{\d+\|([^,}|]*)[^}]*\}/g, '$1').replace(/\$\{\d+\}|\$\d+/g, ''); }
+
+// ── Estado ──
+const MUESTRAS = {
+  'ejemplo.js': { lang: 'javascript', texto: 'var Clase = 1;\nmetodo();\nfoo(1, 2)\n// TODO arreglar esto\n' },
+  'ejemplo.py': { lang: 'python', texto: 'def suma(a, b):\n    return a + b  # TODO\n\nprint(suma(1, 2))\n' },
+  'notas.md': { lang: 'markdown', texto: '# Notas\n\n- TODO: probar los plugins\n' },
+};
+const LANGS = ['javascript', 'python', 'typescript', 'html', 'css', 'json', 'markdown', 'plaintext'];
+const S = { plugins: [], habilitado: {}, comandos: [], problemas: {}, barra: {}, registro: [], tab: 'resultados', resultados: null };
+
+function log(tipo, texto) { S.registro.push({ t: new Date(), tipo, texto: String(texto).slice(0, 700) }); if (S.registro.length > 300) S.registro.shift(); if (S.tab === 'registro') pintar(); }
+function aviso(t) { $('aviso').textContent = t || ''; }
+function doc() { return { uri: 'file:///' + $('muestra').value, lenguaje: $('lang').value, texto: $('ed').value }; }
+function posCursor() { return offsetAPos($('ed').value, $('ed').selectionStart); }
+
+function pedir(metodo, ruta, cuerpo) {
+  const h = {}; if (clave()) h['x-app-key'] = clave();
+  if (cuerpo) h['Content-Type'] = 'application/json';
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 60000);
+  return fetch(BASE + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: ctrl.signal })
+    .then((r) => r.json().catch(() => ({})).then((d) => { d.__status = r.status; return d; }), (e) => ({ ok: false, error: e && e.name === 'AbortError' ? 'El servidor tardó demasiado' : 'No se pudo conectar con el servidor' }))
+    .then((d) => { clearTimeout(t); return d; });
+}
+// Llama a un plugin y deja constancia de cada paso en el Registro
+async function llamar(p, accion, cuerpo, resumen) {
+  const t0 = performance.now();
+  log('→', p.id + ' · ' + accion + (resumen ? ' · ' + resumen : ''));
+  const r = await pedir('POST', '/ph/p/' + encodeURIComponent(p.id) + '/' + accion, cuerpo);
+  const ms = Math.round(performance.now() - t0);
+  if (!r.ok) log('✖', p.id + ' respondió con error (' + ms + ' ms): ' + (r.error || 'desconocido'));
+  else log('←', p.id + ' respondió en ' + ms + ' ms' + (r.acciones && r.acciones.length ? ' · acciones: ' + r.acciones.map((a) => a.tipo).join(', ') : ''));
+  (r.registros || []).forEach((x) => log('📝', p.id + ': ' + x.mensaje));
+  (r.noSoportadas || []).forEach((n) => log('⚠', p.id + ' usa una API que aún no existe: ' + n));
+  if (r.acciones) procesar(p, r.acciones);
+  return r;
+}
+function activos() { return S.plugins.filter((p) => S.habilitado[p.id]); }
+async function proveedor(tipo, extra, conPos) {
+  const d = doc(); const sal = [];
+  for (const p of activos()) {
+    const r = await llamar(p, 'proveedor', { tipo, documento: d, posicion: conPos === false ? { l: 0, c: 0 } : posCursor(), extra: extra || {} }, tipo);
+    if (r.ok && r.valor != null) sal.push({ p, valor: r.valor });
+  }
+  return sal;
+}
+
+// ── Acciones que piden los plugins ──
+function procesar(p, acciones) {
+  for (const a of acciones) {
+    if (a.tipo === 'mensaje') { aviso('💬 ' + a.texto); log('💬', p.id + ': ' + a.texto); }
+    else if (a.tipo === 'edicion') aplicar(a.ediciones, p.id);
+    else if (a.tipo === 'snippet') insertar(sinMarcadores(a.texto));
+    else if (a.tipo === 'barra') { S.barra[p.id + ':msg'] = a.texto; pintarBarra(); }
+    else if (a.tipo === 'barra-item') { S.barra[p.id + ':' + a.id] = a.texto; pintarBarra(); }
+    else if (a.tipo === 'barra-item-oculto') { delete S.barra[p.id + ':' + a.id]; pintarBarra(); }
+    else if (a.tipo === 'salida') log('📄', p.id + '/' + a.canal + ': ' + a.texto.trim());
+    else if (a.tipo === 'diagnosticos') { S.problemas[p.id + '/' + a.coleccion + '|' + a.uri] = { p: p.id, uri: a.uri, items: a.items }; gutter(); if (S.tab === 'problemas') pintar(); }
+    else if (a.tipo === 'diagnosticos-limpiar') { for (const k of Object.keys(S.problemas)) if (k.indexOf(p.id + '/' + a.coleccion + '|') === 0) delete S.problemas[k]; gutter(); }
+    else if (a.tipo === 'comando-externo') log('🔁', p.id + ' pide ejecutar el comando "' + a.comando + '" (de otro plugin o del editor)');
+  }
+}
+function pintarBarra() { $('barraPlugins').textContent = Object.keys(S.barra).map((k) => S.barra[k]).join('  ·  '); }
+function aplicar(ediciones, origen) {
+  const d = doc(); const mias = ediciones.filter((e) => String(e.uri).replace(/^file:\/\/\/?/, '') === d.uri.replace(/^file:\/\/\/?/, '') || e.uri === d.uri);
+  if (mias.length !== ediciones.length) log('ℹ', 'Se ignoraron ' + (ediciones.length - mias.length) + ' cambio(s) para otros archivos (este editor solo tiene uno abierto)');
+  if (!mias.length) return;
+  $('ed').value = aplicarCambios($('ed').value, mias); gutter(); cursor();
+  log('✏️', (origen || 'plugin') + ' cambió el texto (' + mias.length + ' edición/es)');
+}
+function insertar(texto) { const e = $('ed'); const a = e.selectionStart, b = e.selectionEnd; e.value = e.value.slice(0, a) + texto + e.value.slice(b); e.setSelectionRange(a + texto.length, a + texto.length); gutter(); cursor(); }
+function ir(rango) { if (!rango) return; const e = $('ed'); const t = e.value; e.focus(); e.setSelectionRange(posAOffset(t, rango.ini.l, rango.ini.c), posAOffset(t, rango.fin.l, rango.fin.c)); cursor(); }
+
+// ── Editor ──
+function gutter() {
+  const n = $('ed').value.split('\n').length; const marca = {};
+  for (const k of Object.keys(S.problemas)) { const g = S.problemas[k]; if (g.uri !== doc().uri) continue; for (const it of g.items) if (it.rango) { const l = it.rango.ini.l; const m = it.severidad === 0 ? '✖' : it.severidad === 1 ? '⚠' : 'ℹ'; if (!marca[l] || it.severidad < 1) marca[l] = m; } }
+  const ls = []; for (let i = 0; i < n; i++) ls.push((marca[i] || '') + (i + 1)); $('gutter').textContent = ls.join('\n');
+  $('gutter').scrollTop = $('ed').scrollTop;
+}
+function cursor() { const p = posCursor(); $('cursor').textContent = 'Ln ' + (p.l + 1) + ', Col ' + (p.c + 1); }
+function palabra() { const t = $('ed').value, o = $('ed').selectionStart; const m1 = /[A-Za-z0-9_$]*$/.exec(t.slice(0, o)), m2 = /^[A-Za-z0-9_$]*/.exec(t.slice(o)); return { inicio: o - m1[0].length, fin: o + m2[0].length, texto: m1[0] + m2[0], antes: m1[0] }; }
+function cargarMuestra() { const m = MUESTRAS[$('muestra').value]; $('ed').value = m.texto; $('lang').value = m.lang; S.problemas = {}; gutter(); cursor(); }
+
+// ── Botones ──
+function lista(titulo, items, vacio) {
+  const c = el('div'); c.appendChild(el('div', { class: 'mut', text: titulo }));
+  if (!items.length) c.appendChild(el('div', { class: 'vacio', text: vacio })); items.forEach((i) => c.appendChild(i));
+  S.resultados = c; mostrar('resultados');
+}
+$('bCompletar').onclick = async () => {
+  const w = palabra(); aviso('Pidiendo sugerencias…');
+  const r = await proveedor('completion'); let items = [];
+  r.forEach((x) => x.valor.forEach((it) => items.push({ p: x.p, it })));
+  const q = w.antes.toLowerCase(); if (q) items = items.filter((x) => String(x.it.filtro || x.it.etiqueta).toLowerCase().indexOf(q) >= 0);
+  aviso('');
+  lista('Sugerencias (toca una para insertarla)', items.slice(0, 80).map((x) => { const d = el('div', { class: 'item' }, [el('b', { text: x.it.etiqueta }), el('span', { class: 'mut', text: '  ' + (x.it.detalle || '') + ' · ' + x.p.id })]);
+    d.onclick = () => { const e = $('ed'); const ini = w.inicio, fin = e.selectionStart; const txt = x.it.esSnippet ? sinMarcadores(x.it.insertar) : x.it.insertar; e.value = e.value.slice(0, ini) + txt + e.value.slice(fin); e.setSelectionRange(ini + txt.length, ini + txt.length); gutter(); cursor(); log('✏️', 'Insertado "' + x.it.etiqueta + '"'); }; return d; }), 'Ningún plugin dio sugerencias aquí. Prueba con la letra "h" en un archivo JavaScript.');
+};
+$('bHover').onclick = async () => { const w = palabra(); const r = await proveedor('hover'); lista('Ayuda sobre «' + (w.texto || '(nada bajo el cursor)') + '»', r.map((x) => { const d = el('div', { class: 'item' }, [el('div', { text: x.valor.textos.join('\n\n') }), el('div', { class: 'mut', text: x.p.id })]); d.onclick = () => ir(x.valor.rango); return d; }), 'Ningún plugin tiene ayuda para esta palabra.'); };
+$('bDef').onclick = async () => { const r = await proveedor('definicion'); const it = []; r.forEach((x) => x.valor.forEach((u) => { const d = el('div', { class: 'item', text: u.uri + (u.rango ? '  Ln ' + (u.rango.ini.l + 1) + ', Col ' + (u.rango.ini.c + 1) : '') }); d.onclick = () => ir(u.rango); it.push(d); })); lista('Definición (toca para ir)', it, 'Ningún plugin encontró una definición.'); };
+$('bRef').onclick = async () => { const r = await proveedor('referencias'); const it = []; r.forEach((x) => x.valor.forEach((u) => { const d = el('div', { class: 'item', text: u.uri + (u.rango ? '  Ln ' + (u.rango.ini.l + 1) : '') }); d.onclick = () => ir(u.rango); it.push(d); })); lista('Referencias', it, 'Ningún plugin encontró referencias.'); };
+$('bSim').onclick = async () => { const r = await proveedor('simbolos', {}, false); const it = []; r.forEach((x) => x.valor.forEach((s) => { const d = el('div', { class: 'item', text: '\u00a0\u00a0'.repeat(s.nivel) + s.nombre + (s.detalle ? '  ' + s.detalle : '') }); d.onclick = () => ir(s.seleccion || s.rango); it.push(d); })); lista('Símbolos del archivo', it, 'Ningún plugin entregó símbolos.'); };
+function rangoSeleccion() { const e = $('ed'), t = e.value; if (e.selectionStart !== e.selectionEnd) return { ini: offsetAPos(t, e.selectionStart), fin: offsetAPos(t, e.selectionEnd) }; const l = posCursor().l; return { ini: { l, c: 0 }, fin: { l, c: t.split('\n')[l].length } }; }
+$('bAcc').onclick = async () => {
+  const r = await proveedor('acciones', { rango: rangoSeleccion() }); const it = [];
+  r.forEach((x) => x.valor.forEach((a) => { const d = el('div', { class: 'item' }, [el('b', { text: a.titulo }), el('span', { class: 'mut', text: '  ' + (a.tipo || '') + ' · ' + x.p.id + (a.ediciones.length ? ' · cambia texto' : '') + (a.comando ? ' · ejecuta un comando' : '') })]);
+    d.onclick = async () => { if (a.ediciones.length) aplicar(a.ediciones, x.p.id); if (a.comando) await llamar(x.p, 'comando', { comando: a.comando.comando, args: a.comando.args, editor: { documento: doc() } }, a.comando.comando); }; it.push(d); }));
+  lista('Arreglos rápidos para la línea o selección (toca para aplicar)', it, 'Ningún plugin ofrece arreglos aquí.');
+};
+$('bFirma').onclick = async () => { const r = await proveedor('firma'); lista('Ayuda de parámetros', r.map((x) => { const f = x.valor.firmas[x.valor.activa] || x.valor.firmas[0]; const p = f.parametros[x.valor.parametroActivo]; return el('div', { class: 'item' }, [el('b', { text: f.etiqueta }), el('div', { text: p ? 'Parámetro actual: ' + p.etiqueta + (p.documentacion ? ' — ' + p.documentacion : '') : '' }), el('div', { class: 'mut', text: f.documentacion + ' · ' + x.p.id })]); }), 'Ningún plugin dio ayuda de parámetros. Pon el cursor dentro de "foo(1, 2)".'); };
+$('bFormato').onclick = async () => {
+  const e = $('ed'); const sel = e.selectionStart !== e.selectionEnd;
+  const r = await proveedor(sel ? 'formato-rango' : 'formato', sel ? { rango: rangoSeleccion() } : {}, false);
+  let n = 0; for (const x of r) { if (x.valor.length) { aplicar(x.valor.map((v) => ({ uri: doc().uri, rango: v.rango, texto: v.texto })), x.p.id); n += x.valor.length; break; } }
+  lista('Formato', [], n ? 'Listo: se aplicaron ' + n + ' cambio(s).' : 'Ningún plugin sabe formatear ' + (sel ? 'una selección' : 'este lenguaje') + '.');
+};
+$('bGuardar').onclick = async () => { aviso('Guardando…'); for (const p of activos()) await llamar(p, 'evento', { nombre: 'guardar', documento: doc() }, 'guardar'); aviso(''); mostrar('problemas'); };
+
+// ── Pestañas ──
+const TABS = [['resultados', 'Resultados'], ['problemas', 'Problemas'], ['comandos', 'Comandos'], ['registro', 'Registro'], ['plugins', 'Plugins']];
+function mostrar(t) { S.tab = t; pintar(); }
+function pintar() {
+  const tabs = $('tabs'); tabs.textContent = '';
+  const nProb = Object.keys(S.problemas).reduce((a, k) => a + S.problemas[k].items.length, 0);
+  TABS.forEach((t) => { const b = el('button', { class: 'tab', role: 'tab', 'aria-selected': String(S.tab === t[0]), text: t[1] + (t[0] === 'problemas' && nProb ? ' (' + nProb + ')' : '') }); b.onclick = () => mostrar(t[0]); tabs.appendChild(b); });
+  const p = $('panel'); p.textContent = '';
+  if (S.tab === 'resultados') p.appendChild(S.resultados || el('div', { class: 'vacio', text: 'Usa los botones de arriba: Autocompletar, Ayuda, Definición, Símbolos, Arreglos, Firma, Formatear o Guardar.' }));
+  if (S.tab === 'problemas') {
+    const its = []; for (const k of Object.keys(S.problemas)) { const g = S.problemas[k]; g.items.forEach((it) => { const d = el('div', { class: 'item' }, [el('span', { class: it.severidad === 0 ? 'mal' : 'av', text: (it.severidad === 0 ? '✖ ' : it.severidad === 1 ? '⚠ ' : 'ℹ ') }), el('span', { text: it.mensaje }), el('div', { class: 'mut', text: g.p + (it.rango ? ' · Ln ' + (it.rango.ini.l + 1) + ', Col ' + (it.rango.ini.c + 1) : '') })]); d.onclick = () => ir(it.rango); its.push(d); }); }
+    if (!its.length) p.appendChild(el('div', { class: 'vacio', text: 'Sin problemas. Pulsa «Guardar (avisos)»: los plugins revisan el archivo al guardar (prueba con la palabra TODO).' })); its.forEach((i) => p.appendChild(i));
+  }
+  if (S.tab === 'comandos') {
+    if (!S.comandos.length) p.appendChild(el('div', { class: 'vacio', text: 'Ningún plugin registró comandos. Instala alguno en la página de plugins.' }));
+    S.comandos.forEach((c) => { const d = el('div', { class: 'item' }, [el('b', { text: c.titulo || c.comando }), el('span', { class: 'mut', text: '  ' + c.comando + ' · ' + c.plugin.id })]); d.onclick = () => llamar(c.plugin, 'comando', { comando: c.comando, args: [], editor: { documento: doc() } }, c.comando).then((r) => { if (!r.ok) aviso('❌ ' + (r.error || 'falló')); mostrar('registro'); }); p.appendChild(d); });
+  }
+  if (S.tab === 'registro') {
+    if (!S.registro.length) p.appendChild(el('div', { class: 'vacio', text: 'Aquí aparecerá cada paso: qué se envía al servidor, cuánto tarda el plugin y qué pide hacer.' }));
+    S.registro.slice(-120).forEach((r) => p.appendChild(el('div', { class: 'log ' + (r.tipo === '✖' ? 'mal' : r.tipo === '←' ? 'ok' : r.tipo === '⚠' ? 'av' : ''), text: r.t.toTimeString().slice(0, 8) + '  ' + r.tipo + '  ' + r.texto })));
+    p.scrollTop = p.scrollHeight;
+  }
+  if (S.tab === 'plugins') {
+    if (!S.plugins.length) p.appendChild(el('div', { class: 'vacio', text: 'No hay plugins instalados que se puedan ejecutar. Instala uno en la página de plugins (←).' }));
+    S.plugins.forEach((pl) => { const cb = el('input', { type: 'checkbox' }); cb.checked = !!S.habilitado[pl.id]; cb.onchange = () => { S.habilitado[pl.id] = cb.checked; log('ℹ', pl.id + (cb.checked ? ' encendido' : ' apagado')); };
+      p.appendChild(el('div', { class: 'item' }, [el('label', null, [cb, el('b', { text: ' ' + pl.nombre })]), el('div', { class: 'mut', text: pl.id + ' · ' + pl.compatibilidad.nivel + ' · ' + S.comandos.filter((c) => c.plugin.id === pl.id).length + ' comando(s)' })])); });
+  }
+}
+
+// ── Arranque ──
+async function iniciar() {
+  Object.keys(MUESTRAS).forEach((n) => $('muestra').appendChild(el('option', { value: n, text: n }))); LANGS.forEach((l) => $('lang').appendChild(el('option', { value: l, text: l })));
+  $('muestra').onchange = cargarMuestra; cargarMuestra();
+  const ed = $('ed'); ['input'].forEach((ev) => ed.addEventListener(ev, () => { gutter(); cursor(); })); ['keyup', 'click', 'select'].forEach((ev) => ed.addEventListener(ev, cursor)); ed.addEventListener('scroll', () => { $('gutter').scrollTop = ed.scrollTop; });
+  pintar(); aviso('Conectando con el servidor…');
+  const d = await pedir('GET', '/ph/instalados');
+  if (!d.ok) { aviso('❌ ' + (d.error || 'No se pudo leer la lista de plugins')); log('✖', d.error || 'sin respuesta'); return; }
+  S.plugins = d.plugins.filter((p) => p.activable); S.plugins.forEach((p) => { S.habilitado[p.id] = true; });
+  log('ℹ', S.plugins.length + ' plugin(s) ejecutable(s) de ' + d.plugins.length + ' instalado(s)');
+  for (const p of S.plugins) {
+    const r = await llamar(p, 'activar', {}, 'activar');
+    const titulos = {}; (p.contribuciones.comandos || []).forEach((c) => { titulos[c.comando] = (c.categoria ? c.categoria + ': ' : '') + c.titulo; });
+    if (r.ok && r.valor) r.valor.comandos.forEach((c) => S.comandos.push({ plugin: p, comando: c, titulo: titulos[c] }));
+  }
+  aviso(S.plugins.length ? '' : 'Instala un plugin para empezar'); pintar();
+}
+iniciar();
+</script>
+</body>
+</html>
