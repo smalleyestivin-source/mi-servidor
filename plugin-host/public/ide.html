@@ -19,8 +19,10 @@ select{padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(-
 .b{padding:8px 11px;border-radius:9px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;min-height:38px}
 .b.p{background:var(--ac);color:#fff}.b:disabled{opacity:.5}
 .editor{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--ed);height:300px}
-#gutter{margin:0;padding:8px 6px;min-width:46px;text-align:right;color:var(--mut);background:var(--card);border-right:1px solid var(--bd);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow:hidden;white-space:pre;user-select:none}
-#ed{flex:1;border:0;outline:0;resize:none;padding:8px;background:transparent;color:var(--tx);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}
+#gutter{margin:0;padding:8px 6px;min-width:46px;text-align:right;color:var(--gt,var(--mut));background:var(--gb,var(--card));border-right:1px solid var(--bd);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow:hidden;white-space:pre;user-select:none}
+.cuerpo{position:relative;flex:1;min-width:0}
+#hl{position:absolute;inset:0;margin:0;padding:8px;overflow:hidden;white-space:pre;pointer-events:none;color:var(--edtx,var(--tx));font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;tab-size:4}
+#ed{position:relative;width:100%;height:100%;border:0;outline:0;resize:none;padding:8px;background:transparent;color:transparent;caret-color:var(--edtx,var(--tx));font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}
 .estado{display:flex;gap:12px;flex-wrap:wrap;font-size:.8rem;color:var(--mut);padding:6px 4px}
 #tabs{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 0}
 .tab{padding:8px 11px;border:1px solid var(--bd);border-bottom:0;border-radius:9px 9px 0 0;background:var(--card);cursor:pointer;font-size:.85rem}
@@ -52,7 +54,7 @@ select{padding:7px;border-radius:8px;border:1px solid var(--bd);background:var(-
     <button class="b p" id="bGuardar">Guardar (avisos)</button>
   </div>
 
-  <div class="editor"><pre id="gutter">1</pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
+  <div class="editor"><pre id="gutter">1</pre><div class="cuerpo"><pre id="hl" aria-hidden="true"></pre><textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div>
   <div class="estado"><span id="cursor">Ln 1, Col 1</span><span id="barraPlugins"></span><span id="aviso"></span></div>
 
   <div id="tabs" role="tablist"></div>
@@ -75,6 +77,112 @@ function aplicarCambios(t, ediciones) {
 }
 function sinMarcadores(s) { return String(s).replace(/\$\{\d+:([^}]*)\}/g, '$1').replace(/\$\{\d+\|([^,}|]*)[^}]*\}/g, '$1').replace(/\$\{\d+\}|\$\d+/g, ''); }
 
+// ── Resaltado de colores y temas ──
+const PALABRAS = {
+  js: 'var let const function return if else for while do switch case break continue new class extends import export from default async await try catch finally throw typeof instanceof in of this null undefined true false static super yield delete void',
+  py: 'def class return if elif else for while in not and or is import from as with try except finally raise lambda None True False pass break continue yield async await global nonlocal assert del',
+  json: 'true false null', css: '', html: '', md: '',
+};
+function familia(l) { return /^(javascript|typescript)$/.test(l) ? 'js' : l === 'python' ? 'py' : l === 'json' ? 'json' : l === 'css' ? 'css' : l === 'html' ? 'html' : 'md'; }
+// Devuelve [[tipo, texto], ...]. tipo: null (normal) | comment | string | constant.numeric | keyword | entity.name.function
+function tokenizar(texto, lang) {
+  const f = familia(lang); const kw = new Set((PALABRAS[f] || '').split(' ').filter(Boolean));
+  const com = f === 'py' ? '#[^\\n]*' : f === 'html' ? '<!--[\\s\\S]*?-->' : f === 'md' ? '(?!)' : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
+  const re = new RegExp('(' + com + ')|("(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'' + (f === 'js' ? '|`(?:\\\\.|[^`\\\\])*`' : '') + ')|(\\b\\d+(?:\\.\\d+)?\\b)|([A-Za-z_$][\\w$]*)', 'g');
+  const out = []; let u = 0, m;
+  while ((m = re.exec(texto))) {
+    if (m[0].length === 0) { re.lastIndex++; continue; }
+    if (m.index > u) out.push([null, texto.slice(u, m.index)]);
+    let t = null;
+    if (m[1]) t = 'comment'; else if (m[2]) t = 'string'; else if (m[3]) t = 'constant.numeric';
+    else if (m[4]) t = kw.has(m[4]) ? 'keyword' : (texto[re.lastIndex] === '(' ? 'entity.name.function' : null);
+    out.push([t, m[0]]); u = re.lastIndex;
+  }
+  if (u < texto.length) out.push([null, texto.slice(u)]);
+  return out;
+}
+const COLORES_BASE = { 'comment': '#7a8494', 'string': '#2f9e5b', 'constant.numeric': '#d97706', 'keyword': '#3b82f6', 'entity.name.function': '#a855f7' };
+const colorOk = (c) => typeof c === 'string' && (/^#[0-9a-fA-F]{3,8}$/.test(c) || /^(rgb|hsl)a?\([0-9.,%\s\/]+\)$/.test(c));
+// Busca en las reglas del tema la más específica que cubra el tipo (p. ej. «comment» cubre «comment.line»)
+function estiloDe(tipo) {
+  const reglas = S.tema ? S.tema.reglas : []; let mejor = null, largo = -1;
+  for (const r of reglas) for (const sc of r.scopes) if ((tipo === sc || tipo.indexOf(sc + '.') === 0) && sc.length > largo) { mejor = r; largo = sc.length; }
+  if (mejor) return mejor;
+  return S.tema ? null : { fg: COLORES_BASE[tipo] };
+}
+function resaltar() {
+  const hl = $('hl'); if (!hl) return; const ed = $('ed');
+  hl.textContent = '';
+  for (const [t, x] of tokenizar(ed.value, $('lang').value)) {
+    const st = t && estiloDe(t);
+    if (st && (st.fg || st.fontStyle)) { const sp = el('span', { text: x }); if (st.fg) sp.style.color = st.fg; if (/italic/.test(st.fontStyle || '')) sp.style.fontStyle = 'italic'; if (/bold/.test(st.fontStyle || '')) sp.style.fontWeight = '700'; hl.appendChild(sp); }
+    else hl.appendChild(document.createTextNode(x));
+  }
+  hl.appendChild(document.createTextNode('\n')); hl.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
+}
+function aplicarTema(datos, etiqueta, tipo, ref) {
+  const c = (datos && datos.colors) || {}; const raiz = document.documentElement.style;
+  const v = (k, val) => { if (colorOk(val)) raiz.setProperty(k, val); else raiz.removeProperty(k); };
+  const ed = c['editor.background'];
+  v('--ed', ed); v('--edtx', c['editor.foreground']); v('--gb', c['editorGutter.background'] || ed); v('--gt', c['editorLineNumber.foreground']);
+  v('--bg', c['sideBar.background'] || c['editorGroupHeader.tabsBackground'] || ed); v('--card', c['panel.background'] || c['sideBar.background'] || ed);
+  v('--tx', c.foreground || c['editor.foreground']); v('--mut', c.descriptionForeground || c['editorLineNumber.foreground']);
+  v('--bd', c['panel.border'] || c['editorGroup.border'] || c.contrastBorder); v('--ac', c['button.background'] || c.focusBorder || c['textLink.foreground']);
+  raiz.setProperty('color-scheme', tipo === 'vs' || tipo === 'hc-light' ? 'light' : 'dark');
+  const reglas = [];
+  (Array.isArray(datos && datos.tokenColors) ? datos.tokenColors : []).forEach((r) => { const sc = Array.isArray(r.scope) ? r.scope : String(r.scope || '').split(','); const g = r.settings || {}; if (sc.length && (g.foreground || g.fontStyle)) reglas.push({ scopes: sc.map((x) => String(x).trim()).filter(Boolean), fg: colorOk(g.foreground) ? g.foreground : null, fontStyle: g.fontStyle }); });
+  S.tema = { nombre: etiqueta, reglas, ref };
+  resaltar(); log('🎨', 'Tema aplicado: ' + etiqueta + ' (' + Object.keys(c).length + ' colores, ' + reglas.length + ' reglas de sintaxis)');
+}
+function quitarTema() {
+  const raiz = document.documentElement.style; for (const k of ['--ed', '--edtx', '--gb', '--gt', '--bg', '--card', '--tx', '--mut', '--bd', '--ac', 'color-scheme']) raiz.removeProperty(k);
+  S.tema = null; try { localStorage.removeItem('ph_tema'); } catch (e) {} resaltar(); log('🎨', 'Tema quitado: vuelven los colores normales');
+}
+async function elegirTema(t) {
+  aviso('Cargando tema…'); const r = await pedir('GET', '/ph/p/' + encodeURIComponent(t.plugin.id) + '/contribucion?tipo=temas&idx=' + t.idx); aviso('');
+  if (!r.ok || r.tipo !== 'json') { log('✖', 'No se pudo cargar el tema «' + t.etiqueta + '»: ' + (r.error || 'formato no soportado (solo temas JSON)')); aviso('❌ No se pudo cargar ese tema'); return; }
+  if (typeof r.datos.tokenColors === 'string') log('⚠', 'Este tema usa un archivo de sintaxis aparte (.tmTheme): se aplican sus colores de interfaz pero no los de sintaxis');
+  aplicarTema(r.datos, t.etiqueta, t.tipo, { id: t.plugin.id, idx: t.idx });
+  try { localStorage.setItem('ph_tema', JSON.stringify({ id: t.plugin.id, idx: t.idx })); } catch (e) {} pintar();
+}
+
+// ── Atajos de teclado (solo combinaciones sencillas, p. ej. ctrl+alt+h) ──
+const ESPECIALES = { ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
+function combo(ctrl, shift, alt, tecla) { return [ctrl ? 'ctrl' : '', shift ? 'shift' : '', alt ? 'alt' : '', tecla].filter(Boolean).join('+'); }
+function teclaEvento(e) { const k = String(e.key || '').toLowerCase(); if (['control', 'shift', 'alt', 'meta'].indexOf(k) >= 0) return ''; return combo(e.ctrlKey || e.metaKey, e.shiftKey, e.altKey, ESPECIALES[k] || k); }
+function normTecla(t) {
+  const partes = String(t || '').toLowerCase().trim(); if (!partes || /\s/.test(partes)) return null; // las secuencias («ctrl+k ctrl+s») aún no
+  const x = partes.split('+').map((y) => y.trim()); const m = (n) => x.some((y) => y === n || (n === 'ctrl' && (y === 'cmd' || y === 'meta' || y === 'win' || y === 'control')));
+  return combo(m('ctrl'), m('shift'), m('alt'), x[x.length - 1]);
+}
+// Resumen de qué se aplica y qué no, por cada plugin instalado
+function lineasMatriz(p) {
+  const c = p.contribuciones, n = (a) => (a || []).length, l = [], add = (i, t) => l.push(i + ' ' + t);
+  add(p.activable ? '✅' : '⚠️', 'Código del plugin: ' + (p.activable ? 'se ejecuta aislado en el servidor' + (p.compatibilidad.nivel === 'parcial' ? ' (con límites)' : '') : 'no se ejecuta (' + p.compatibilidad.motivo + ')'));
+  if (n(c.comandos)) add(p.activable ? '✅' : '❌', n(c.comandos) + ' comando(s): pestaña Comandos');
+  if (n(c.temas)) add('✅', n(c.temas) + ' tema(s): pestaña Temas');
+  if (n(c.snippets)) add('✅', n(c.snippets) + ' archivo(s) de snippets: salen en Autocompletar');
+  if (n(c.lenguajes)) add('🟡', n(c.lenguajes) + ' lenguaje(s): se añaden al selector (sin coloreado propio)');
+  if (n(c.gramaticas)) add('❌', n(c.gramaticas) + ' gramática(s) TextMate: aún no hay motor para ellas; se usa el coloreado básico');
+  if (n(c.iconos)) add('❌', n(c.iconos) + ' tema(s) de iconos: aún no se muestran');
+  if (n(c.atajos)) add('🟡', n(c.atajos) + ' atajo(s): funcionan los de una sola combinación, con teclado físico');
+  if (p.apisSinSoporte && p.apisSinSoporte.length) add('⚠️', 'Usa APIs que aún no existen: ' + p.apisSinSoporte.slice(0, 5).join(', '));
+  return l;
+}
+async function cargarSnippets(todos) {
+  S.snippets = [];
+  for (const p of todos) for (const sp of (p.contribuciones.snippets || [])) {
+    const r = await pedir('GET', '/ph/p/' + encodeURIComponent(p.id) + '/contribucion?tipo=snippets&idx=' + sp.idx);
+    if (!r.ok || r.tipo !== 'json') { log('⚠', 'No se pudieron leer los snippets de ' + p.id); continue; }
+    for (const nombre of Object.keys(r.datos || {})) {
+      const d = r.datos[nombre]; if (!d || !d.body) continue;
+      const cuerpo = Array.isArray(d.body) ? d.body.join('\n') : String(d.body);
+      for (const pre of (Array.isArray(d.prefix) ? d.prefix : [d.prefix || nombre])) if (S.snippets.length < 3000) S.snippets.push({ p, lenguaje: sp.lenguaje, nombre, prefijo: String(pre), cuerpo, desc: d.description ? String(d.description) : nombre });
+    }
+  }
+  log('ℹ', S.snippets.length + ' snippet(s) cargados');
+}
+
 // ── Estado ──
 const MUESTRAS = {
   'ejemplo.js': { lang: 'javascript', texto: 'var Clase = 1;\nmetodo();\nfoo(1, 2)\n// TODO arreglar esto\n' },
@@ -82,7 +190,7 @@ const MUESTRAS = {
   'notas.md': { lang: 'markdown', texto: '# Notas\n\n- TODO: probar los plugins\n' },
 };
 const LANGS = ['javascript', 'python', 'typescript', 'html', 'css', 'json', 'markdown', 'plaintext'];
-const S = { plugins: [], habilitado: {}, comandos: [], problemas: {}, barra: {}, registro: [], tab: 'resultados', resultados: null };
+const S = { tema: null, temas: [], snippets: [], atajos: {}, todos: [], plugins: [], habilitado: {}, comandos: [], problemas: {}, barra: {}, registro: [], tab: 'resultados', resultados: null };
 
 function log(tipo, texto) { S.registro.push({ t: new Date(), tipo, texto: String(texto).slice(0, 700) }); if (S.registro.length > 300) S.registro.shift(); if (S.tab === 'registro') pintar(); }
 function aviso(t) { $('aviso').textContent = t || ''; }
@@ -151,7 +259,7 @@ function gutter() {
   const n = $('ed').value.split('\n').length; const marca = {};
   for (const k of Object.keys(S.problemas)) { const g = S.problemas[k]; if (g.uri !== doc().uri) continue; for (const it of g.items) if (it.rango) { const l = it.rango.ini.l; const m = it.severidad === 0 ? '✖' : it.severidad === 1 ? '⚠' : 'ℹ'; if (!marca[l] || it.severidad < 1) marca[l] = m; } }
   const ls = []; for (let i = 0; i < n; i++) ls.push((marca[i] || '') + (i + 1)); $('gutter').textContent = ls.join('\n');
-  $('gutter').scrollTop = $('ed').scrollTop;
+  $('gutter').scrollTop = $('ed').scrollTop; resaltar();
 }
 function cursor() { const p = posCursor(); $('cursor').textContent = 'Ln ' + (p.l + 1) + ', Col ' + (p.c + 1); }
 function palabra() { const t = $('ed').value, o = $('ed').selectionStart; const m1 = /[A-Za-z0-9_$]*$/.exec(t.slice(0, o)), m2 = /^[A-Za-z0-9_$]*/.exec(t.slice(o)); return { inicio: o - m1[0].length, fin: o + m2[0].length, texto: m1[0] + m2[0], antes: m1[0] }; }
@@ -168,9 +276,13 @@ $('bCompletar').onclick = async () => {
   const r = await proveedor('completion'); let items = [];
   r.forEach((x) => x.valor.forEach((it) => items.push({ p: x.p, it })));
   const q = w.antes.toLowerCase(); if (q) items = items.filter((x) => String(x.it.filtro || x.it.etiqueta).toLowerCase().indexOf(q) >= 0);
+  const lang = $('lang').value;
+  const sn = S.snippets.filter((x) => (x.lenguaje === lang || x.lenguaje === 'plaintext' || !x.lenguaje) && (!q || x.prefijo.toLowerCase().indexOf(q) >= 0)).slice(0, 40);
   aviso('');
-  lista('Sugerencias (toca una para insertarla)', items.slice(0, 80).map((x) => { const d = el('div', { class: 'item' }, [el('b', { text: x.it.etiqueta }), el('span', { class: 'mut', text: '  ' + (x.it.detalle || '') + ' · ' + x.p.id })]);
-    d.onclick = () => { const e = $('ed'); const ini = w.inicio, fin = e.selectionStart; const txt = x.it.esSnippet ? sinMarcadores(x.it.insertar) : x.it.insertar; e.value = e.value.slice(0, ini) + txt + e.value.slice(fin); e.setSelectionRange(ini + txt.length, ini + txt.length); gutter(); cursor(); log('✏️', 'Insertado "' + x.it.etiqueta + '"'); }; return d; }), 'Ningún plugin dio sugerencias aquí. Prueba con la letra "h" en un archivo JavaScript.');
+  const poner = (txt, etiqueta) => { const e = $('ed'); const ini = w.inicio, fin = e.selectionStart; e.value = e.value.slice(0, ini) + txt + e.value.slice(fin); e.setSelectionRange(ini + txt.length, ini + txt.length); gutter(); cursor(); log('✏️', 'Insertado "' + etiqueta + '"'); };
+  const nodos = items.slice(0, 80).map((x) => { const d = el('div', { class: 'item' }, [el('b', { text: x.it.etiqueta }), el('span', { class: 'mut', text: '  ' + (x.it.detalle || '') + ' · ' + x.p.id })]); d.onclick = () => poner(x.it.esSnippet ? sinMarcadores(x.it.insertar) : x.it.insertar, x.it.etiqueta); return d; })
+    .concat(sn.map((x) => { const d = el('div', { class: 'item' }, [el('b', { text: x.prefijo }), el('span', { class: 'mut', text: '  snippet · ' + x.desc + ' · ' + x.p.id })]); d.onclick = () => poner(sinMarcadores(x.cuerpo).replace(/\$\{?[A-Z_]+\}?/g, ''), x.prefijo); return d; }));
+  lista('Sugerencias (toca una para insertarla)', nodos, 'Nada que sugerir aquí. Prueba con la letra "h" en JavaScript, o «def» en Python si tienes un plugin con snippets.');
 };
 $('bHover').onclick = async () => { const w = palabra(); const r = await proveedor('hover'); lista('Ayuda sobre «' + (w.texto || '(nada bajo el cursor)') + '»', r.map((x) => { const d = el('div', { class: 'item' }, [el('div', { text: x.valor.textos.join('\n\n') }), el('div', { class: 'mut', text: x.p.id })]); d.onclick = () => ir(x.valor.rango); return d; }), 'Ningún plugin tiene ayuda para esta palabra.'); };
 $('bDef').onclick = async () => { const r = await proveedor('definicion'); const it = []; r.forEach((x) => x.valor.forEach((u) => { const d = el('div', { class: 'item', text: u.uri + (u.rango ? '  Ln ' + (u.rango.ini.l + 1) + ', Col ' + (u.rango.ini.c + 1) : '') }); d.onclick = () => ir(u.rango); it.push(d); })); lista('Definición (toca para ir)', it, 'Ningún plugin encontró una definición.'); };
@@ -193,7 +305,7 @@ $('bFormato').onclick = async () => {
 $('bGuardar').onclick = async () => { aviso('Guardando…'); for (const p of activos()) await llamar(p, 'evento', { nombre: 'guardar', documento: doc() }, 'guardar'); aviso(''); mostrar('problemas'); };
 
 // ── Pestañas ──
-const TABS = [['resultados', 'Resultados'], ['problemas', 'Problemas'], ['comandos', 'Comandos'], ['registro', 'Registro'], ['plugins', 'Plugins']];
+const TABS = [['resultados', 'Resultados'], ['problemas', 'Problemas'], ['comandos', 'Comandos'], ['temas', 'Temas'], ['registro', 'Registro'], ['plugins', 'Plugins']];
 function mostrar(t) { S.tab = t; pintar(); }
 function pintar() {
   const tabs = $('tabs'); tabs.textContent = '';
@@ -209,15 +321,25 @@ function pintar() {
     if (!S.comandos.length) p.appendChild(el('div', { class: 'vacio', text: 'Ningún plugin registró comandos. Instala alguno en la página de plugins.' }));
     S.comandos.forEach((c) => { const d = el('div', { class: 'item' }, [el('b', { text: c.titulo || c.comando }), el('span', { class: 'mut', text: '  ' + c.comando + ' · ' + c.plugin.id })]); d.onclick = () => llamar(c.plugin, 'comando', { comando: c.comando, args: [], editor: { documento: doc() } }, c.comando).then((r) => { if (!r.ok) aviso('❌ ' + (r.error || 'falló')); mostrar('registro'); }); p.appendChild(d); });
   }
+  if (S.tab === 'temas') {
+    p.appendChild(el('div', { class: 'mut', text: S.tema ? 'Tema aplicado: ' + S.tema.nombre : 'Ningún tema aplicado. Toca uno para verlo en el editor.' }));
+    if (S.tema) { const q = el('div', { class: 'item' }, [el('b', { text: '✖ Quitar el tema' })]); q.onclick = () => { quitarTema(); pintar(); }; p.appendChild(q); }
+    if (!S.temas.length) p.appendChild(el('div', { class: 'vacio', text: 'No hay temas instalados. Instala uno en la página de plugins (busca «theme» o «tema»).' }));
+    S.temas.forEach((t) => { const activo = S.tema && S.tema.ref && S.tema.ref.id === t.plugin.id && S.tema.ref.idx === t.idx; const d = el('div', { class: 'item' }, [el('b', { text: (activo ? '✔ ' : '') + t.etiqueta }), el('span', { class: 'mut', text: '  ' + (t.tipo || '') + ' · ' + t.plugin.id })]); d.onclick = () => elegirTema(t); p.appendChild(d); });
+  }
   if (S.tab === 'registro') {
     if (!S.registro.length) p.appendChild(el('div', { class: 'vacio', text: 'Aquí aparecerá cada paso: qué se envía al servidor, cuánto tarda el plugin y qué pide hacer.' }));
     S.registro.slice(-120).forEach((r) => p.appendChild(el('div', { class: 'log ' + (r.tipo === '✖' ? 'mal' : r.tipo === '←' ? 'ok' : r.tipo === '⚠' ? 'av' : ''), text: r.t.toTimeString().slice(0, 8) + '  ' + r.tipo + '  ' + r.texto })));
     p.scrollTop = p.scrollHeight;
   }
   if (S.tab === 'plugins') {
-    if (!S.plugins.length) p.appendChild(el('div', { class: 'vacio', text: 'No hay plugins instalados que se puedan ejecutar. Instala uno en la página de plugins (←).' }));
-    S.plugins.forEach((pl) => { const cb = el('input', { type: 'checkbox' }); cb.checked = !!S.habilitado[pl.id]; cb.onchange = () => { S.habilitado[pl.id] = cb.checked; log('ℹ', pl.id + (cb.checked ? ' encendido' : ' apagado')); };
-      p.appendChild(el('div', { class: 'item' }, [el('label', null, [cb, el('b', { text: ' ' + pl.nombre })]), el('div', { class: 'mut', text: pl.id + ' · ' + pl.compatibilidad.nivel + ' · ' + S.comandos.filter((c) => c.plugin.id === pl.id).length + ' comando(s)' })])); });
+    if (!S.todos.length) p.appendChild(el('div', { class: 'vacio', text: 'No hay plugins instalados. Instala alguno en la página de plugins (←).' }));
+    S.todos.forEach((pl) => {
+      const cab = [];
+      if (pl.activable) { const cb = el('input', { type: 'checkbox' }); cb.checked = !!S.habilitado[pl.id]; cb.onchange = () => { S.habilitado[pl.id] = cb.checked; log('ℹ', pl.id + (cb.checked ? ' encendido' : ' apagado')); }; cab.push(cb); }
+      cab.push(el('b', { text: ' ' + pl.nombre }));
+      p.appendChild(el('div', { class: 'item' }, [el('label', null, cab), el('div', { class: 'mut', text: pl.id + ' · ' + pl.compatibilidad.nivel }), el('div', { class: 'mut', style: 'white-space:pre-wrap', text: lineasMatriz(pl).join('\n') })]));
+    });
   }
 }
 
@@ -225,12 +347,19 @@ function pintar() {
 async function iniciar() {
   Object.keys(MUESTRAS).forEach((n) => $('muestra').appendChild(el('option', { value: n, text: n }))); LANGS.forEach((l) => $('lang').appendChild(el('option', { value: l, text: l })));
   $('muestra').onchange = cargarMuestra; cargarMuestra();
-  const ed = $('ed'); ['input'].forEach((ev) => ed.addEventListener(ev, () => { gutter(); cursor(); })); ['keyup', 'click', 'select'].forEach((ev) => ed.addEventListener(ev, cursor)); ed.addEventListener('scroll', () => { $('gutter').scrollTop = ed.scrollTop; });
+  const ed = $('ed'); ['input'].forEach((ev) => ed.addEventListener(ev, () => { gutter(); cursor(); })); ['keyup', 'click', 'select'].forEach((ev) => ed.addEventListener(ev, cursor)); ed.addEventListener('scroll', () => { $('gutter').scrollTop = ed.scrollTop; $('hl').scrollTop = ed.scrollTop; $('hl').scrollLeft = ed.scrollLeft; }); $('lang').onchange = resaltar;
+  ed.addEventListener('keydown', (e) => { const t = teclaEvento(e); const a = t && S.atajos[t]; if (a) { e.preventDefault(); llamar(a.p, 'comando', { comando: a.comando, args: [], editor: { documento: doc() } }, a.comando + ' (atajo ' + t + ')'); } });
   pintar(); aviso('Conectando con el servidor…');
   const d = await pedir('GET', '/ph/instalados');
   if (!d.ok) { aviso('❌ ' + (d.error || 'No se pudo leer la lista de plugins')); log('✖', d.error || 'sin respuesta'); return; }
+  S.todos = d.plugins;
+  d.plugins.forEach((p) => (p.contribuciones.lenguajes || []).forEach((l) => { if (l.id && LANGS.indexOf(l.id) < 0 && /^[A-Za-z0-9_+-]{1,30}$/.test(l.id)) { LANGS.push(l.id); $('lang').appendChild(el('option', { value: l.id, text: l.id })); } }));
+  S.atajos = {}; d.plugins.forEach((p) => { if (p.activable) (p.contribuciones.atajos || []).forEach((a) => { const t = normTecla(a.tecla); if (t) S.atajos[t] = { p, comando: a.comando }; }); });
+  S.temas = []; d.plugins.forEach((p) => (p.contribuciones.temas || []).forEach((t) => S.temas.push({ plugin: p, idx: t.idx, etiqueta: t.etiqueta, tipo: t.tipo })));
+  try { const g = JSON.parse(localStorage.getItem('ph_tema') || 'null'); const t = g && S.temas.find((x) => x.plugin.id === g.id && x.idx === g.idx); if (t) elegirTema(t); } catch (e) {}
+  await cargarSnippets(d.plugins);
   S.plugins = d.plugins.filter((p) => p.activable); S.plugins.forEach((p) => { S.habilitado[p.id] = true; });
-  log('ℹ', S.plugins.length + ' plugin(s) ejecutable(s) de ' + d.plugins.length + ' instalado(s)');
+  log('ℹ', S.plugins.length + ' plugin(s) ejecutable(s) de ' + d.plugins.length + ' instalado(s) · ' + S.temas.length + ' tema(s) · ' + Object.keys(S.atajos).length + ' atajo(s)');
   for (const p of S.plugins) {
     const r = await llamar(p, 'activar', {}, 'activar');
     const titulos = {}; (p.contribuciones.comandos || []).forEach((c) => { titulos[c.comando] = (c.categoria ? c.categoria + ': ' : '') + c.titulo; });
