@@ -205,6 +205,11 @@ const vscode = {
 };
 const rango = (r) => (r && r.start ? { ini: { l: r.start.line, c: r.start.character }, fin: { l: r.end.line, c: r.end.character } } : null);
 
+// ── Sesión y depuración (TEMPORAL; ver extras-sesion.js: aquí se enchufará el login real de Google y el otro proveedor) ──
+const SES = require('./extras-sesion')({ Disposable, EventEmitter, poner, espacio });
+vscode.authentication = SES.authentication;
+vscode.debug = SES.debug;
+
 // ── Contexto vm: SIN process, fetch, require, eval ni import() reales ──
 const consolaFalsa = {};
 for (const n of ['log', 'info', 'warn', 'error', 'debug']) consolaFalsa[n] = (...a) => log(n === 'warn' ? 'aviso' : n === 'error' ? 'error' : 'info', ...a);
@@ -365,6 +370,7 @@ async function manejar(m) {
             for (const f of [...lista]) await Promise.resolve(llamarSeguro(f, undefined, [m.nombre === 'cambiar' ? { document: doc, contentChanges: [] } : m.nombre === 'config' ? { affectsConfiguration: () => true } : doc]));
             return true;
         }
+        case 'sesion': return SES.manejar(m); // TEMPORAL: el host entregará aquí la sesión del login real
         case 'desactivar': { if (moduloExt && typeof moduloExt.deactivate === 'function') { try { await Promise.resolve(llamarSeguro(moduloExt.deactivate, moduloExt, [])); } catch (_) {} } for (const d of contextoExt.subscriptions) { try { d && d.dispose && d.dispose(); } catch (_) {} } setTimeout(() => process.exit(0), 20); return true; }
         default: throw new Error('Mensaje desconocido');
     }
