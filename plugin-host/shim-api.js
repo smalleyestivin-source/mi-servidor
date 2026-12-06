@@ -13,6 +13,10 @@ const API_SOPORTADA = {
         'onDidOpenTextDocument', 'onDidSaveTextDocument', 'workspaceFolders', 'textDocuments', 'applyEdit'],
     env: ['appName', 'language', 'machineId', 'sessionId', 'uriScheme'],
     extensions: ['getExtension', 'all'],
+    // TEMPORAL (ver extras-sesion.js): responden "sin sesión" / "sin depuración" hasta que exista el login real
+    authentication: ['getSession', 'getAccounts', 'onDidChangeSessions'],
+    debug: ['activeDebugSession', 'activeDebugConsole', 'breakpoints', 'onDidStartDebugSession',
+        'onDidTerminateDebugSession', 'onDidChangeActiveDebugSession', 'onDidChangeBreakpoints'],
 };
 
 // Lo que NUNCA existe aquí (necesita ventanas, procesos o disco del usuario)
