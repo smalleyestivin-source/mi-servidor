@@ -32,12 +32,15 @@ const manifiesto = jsonLaxo(fs.readFileSync(path.join(DIR, 'package.json'), 'utf
 // ── Estado ──
 const registro = { comandos: new Map(), completion: [], hover: [], formato: [], guardar: [], abrir: [], cambiar: [], config: [] };
 let acciones = [];
+// Acciones que el plugin genera por su cuenta (fuera de una llamada, p. ej. con un temporizador): esperan a la siguiente llamada
+let pendientes = [];
+let enLlamada = false;
 let logsLlamada = 0;
 const noSoportadas = new Set();
 let editorActual = null;
 
 const log = (nivel, ...a) => { if (logsLlamada++ < 200) send({ t: 'log', nivel, msg: util.format(...a).slice(0, 600) }); };
-const poner = (a) => { if (acciones.length < 300) acciones.push(a); };
+const poner = (a) => { const lista = enLlamada ? acciones : pendientes; if (lista.length < 300) lista.push(a); };
 
 // ── Clases de la API de VS Code ──
 class Disposable { constructor(f) { this._f = f; } dispose() { const f = this._f; this._f = null; if (f) { try { f(); } catch (_) {} } } static from(...d) { return new Disposable(() => d.forEach((x) => x && x.dispose && x.dispose())); } }
@@ -298,11 +301,19 @@ function crearRequire(desde) {
         const s = spec.replace(/^node:/, '');
         if (s === 'vscode') return vscode;
         if (s === 'os') return OS_FALSO;
+        if (s === 'fs') return UI.fs; // solo lectura y solo dentro del plugin (extras-ui.js)
+        if (s === 'fs/promises') return UI.fs.promises;
         if (BLOQUEADOS.has(s)) throw new Error("El módulo '" + s + "' está bloqueado en el entorno aislado de CodeIDE");
         if (BUILTINS_OK[s] !== undefined) return BUILTINS_OK[s];
         return cargar(resolver(desde, spec));
     };
 }
+
+// ── Paneles web, diálogos, fs de solo lectura y APIs menores (extras-ui.js) ──
+const UI = require('./extras-ui')({
+    vscode, espacio, EventEmitter, poner, DIR, dentro, fs, path, jsonSeguro, parseSeguro,
+    pluginId: (String(manifiesto.publisher || 'local') + '.' + String(manifiesto.name)).toLowerCase(),
+});
 
 // ── Mensajes con el servidor ──
 const memento = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), update: (k, v) => { if (v === undefined) m.delete(k); else m.set(k, v); return Promise.resolve(); }, keys: () => [...m.keys()] }; };
@@ -372,21 +383,21 @@ async function manejar(m) {
         }
         case 'sesion': return SES.manejar(m); // TEMPORAL: el host entregará aquí la sesión del login real
         case 'desactivar': { if (moduloExt && typeof moduloExt.deactivate === 'function') { try { await Promise.resolve(llamarSeguro(moduloExt.deactivate, moduloExt, [])); } catch (_) {} } for (const d of contextoExt.subscriptions) { try { d && d.dispose && d.dispose(); } catch (_) {} } setTimeout(() => process.exit(0), 20); return true; }
-        default: throw new Error('Mensaje desconocido');
+        default: return UI.manejar(m); // paneles web, diálogos, 'pendientes'
     }
 }
 
 let cola = Promise.resolve();
 process.on('message', (m) => {
     cola = cola.then(async () => {
-        acciones = []; logsLlamada = 0; noSoportadas.clear();
+        acciones = pendientes.splice(0); enLlamada = true; logsLlamada = 0; noSoportadas.clear();
         try {
             const valor = await manejar(m);
             send({ t: 'res', id: m.id, ok: true, valorJson: jsonSeguro(valor), acciones: parseSeguro(jsonSeguro(acciones), []), noSoportadas: [...noSoportadas] });
         } catch (e) {
             const msg = e && e.message ? String(e.message) : String(e);
             send({ t: 'res', id: m.id, ok: false, error: msg.slice(0, 400), acciones: parseSeguro(jsonSeguro(acciones), []), noSoportadas: [...noSoportadas] });
-        }
+        } finally { enLlamada = false; }
     }).catch(() => {});
 });
 process.on('uncaughtException', (e) => { send({ t: 'log', nivel: 'error', msg: 'Error no capturado: ' + (e && e.message) }); });
