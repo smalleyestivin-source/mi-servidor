@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>Plugins en el dispositivo</title>
+<style>
+:root{--bg:#f6f7fb;--c:#fff;--t:#1b1f2a;--m:#667;--a:#6d4fd1;--b:#dde}
+@media(prefers-color-scheme:dark){:root{--bg:#12141b;--c:#1c1f2a;--t:#e8eaf2;--m:#9aa0b4;--a:#9b84ff;--b:#2c3040}}
+body{margin:0;padding:14px;background:var(--bg);color:var(--t);font:15px/1.4 system-ui,sans-serif;max-width:560px;margin-inline:auto}
+h1{font-size:19px;margin:0 0 4px}p,small{color:var(--m);font-size:13px}.k{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:10px;margin:10px 0}
+input[type=text]{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--b);background:var(--bg);color:var(--t);margin-bottom:8px}
+button{padding:9px 12px;border-radius:8px;border:1px solid var(--a);background:var(--a);color:#fff;font-size:14px;margin:2px}button.s{background:none;color:var(--a)}
+#panel{width:100%;height:240px;border:1px solid var(--b);border-radius:8px;background:#fff}
+#log{list-style:none;margin:0;padding:0;font:12px/1.5 ui-monospace,monospace;max-height:230px;overflow:auto}#log li{border-bottom:1px solid var(--b);padding:2px 0;word-break:break-word}
+</style></head><body>
+<h1>📱 Plugins en el dispositivo</h1>
+<p>Prueba: bajar un plugin, guardarlo en este dispositivo y ejecutarlo aquí, sin el servidor de plugins. Para la prueba sin internet, bájalo, activa el modo avión y ejecútalo.</p>
+<div class='k'><input type='text' id='pid' value='shiroenguyen.anime-companion-vscode'><button id='bajar'>Bajar de Open VSX</button> <label class='s'><small>o un archivo .vsix:</small> <input type='file' id='arch' accept='.vsix,.zip'></label></div>
+<div class='k'><b>Guardados en este dispositivo</b><div id='lista'></div></div>
+<div class='k'><b>Panel del plugin</b><iframe id='panel' sandbox='allow-scripts' title='Panel'></iframe></div>
+<div class='k'><b>Registro</b> <small>(⚠ = falta en la API del dispositivo)</small><ul id='log'></ul></div>
+<script type='text/plain' id='wk'>
+const post=self.postMessage.bind(self);let F={},reg={},wv=[];
+const acc=a=>post({t:'accion',a}),falta=a=>post({t:'falta',api:a}),dec=b=>new TextDecoder().decode(b);
+const mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',css:'text/css',js:'text/javascript',json:'application/json',woff2:'font/woff2',mp3:'audio/mpeg'};
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const norm=p=>{const o=[];for(const s of String(p).replace(/^\/ext\/?/,'').split('/')){if(!s||s==='.')continue;if(s==='..')o.pop();else o.push(s)}return o.join('/')};
+const guard=(ns,o)=>new Proxy(o,{get:(t,k)=>k in t?t[k]:(typeof k==='string'&&k!=='then'?(()=>{falta(ns+'.'+k)}):undefined)});
+class Disposable{constructor(f){this.f=f}dispose(){this.f&&this.f()}}
+class EE{constructor(){this.l=[];this.event=f=>{this.l.push(f);return new Disposable()}}fire(d){this.l.forEach(f=>{try{f(d)}catch(e){}})}dispose(){}}
+const uri=p=>({scheme:'file',path:p,fsPath:p,toString:()=>p});
+const msg=t=>{acc({tipo:'mensaje',texto:String(t)});return Promise.resolve()};
+const sin=new EE().event,mem={get:(k,d)=>d,update:()=>Promise.resolve(),keys:()=>[]};
+const vscode={ViewColumn:{Active:-1,Beside:-2,One:1,Two:2,Three:3},Disposable,EventEmitter:EE,Uri:{file:uri,joinPath:(b,...p)=>uri([b.path,...p].join('/'))},
+window:guard('window',{showInformationMessage:msg,showWarningMessage:msg,showErrorMessage:msg,setStatusBarMessage:()=>new Disposable(),createOutputChannel:()=>({appendLine(){},append(){},show(){},clear(){},dispose(){}}),
+createWebviewPanel(vt,ti){const em=new EE(),ed=new EE();let h='';wv.push(em);return{viewType:vt,title:ti,visible:true,webview:{options:{},cspSource:'data:',get html(){return h},set html(v){h=String(v);acc({tipo:'webview-html',html:h})},postMessage:m=>{acc({tipo:'webview-mensaje',mensaje:m});return Promise.resolve(true)},onDidReceiveMessage:em.event,
+asWebviewUri:u=>{const k=norm(u.path||u.fsPath),d=F[k];if(!d){falta('recurso:'+k);return uri(k)}return{toString:()=>'data:'+(mime[k.split('.').pop().toLowerCase()]||'application/octet-stream')+';base64,'+b64(d)}}},onDidDispose:ed.event,onDidChangeViewState:sin,reveal(){},dispose(){acc({tipo:'webview-cerrar'});ed.fire();wv=[]}}}}),
+commands:guard('commands',{registerCommand:(id,f)=>{reg[id]=f;return new Disposable()},executeCommand:(id,...a)=>Promise.resolve(reg[id]&&reg[id](...a)),getCommands:()=>Promise.resolve(Object.keys(reg))}),
+workspace:guard('workspace',{getConfiguration:()=>({get:(k,d)=>d,has:()=>false,update:()=>Promise.resolve(),inspect:()=>undefined}),onDidChangeConfiguration:()=>new Disposable(),onDidChangeTextDocument:()=>new Disposable(),onDidOpenTextDocument:()=>new Disposable(),onDidSaveTextDocument:()=>new Disposable(),workspaceFolders:undefined,textDocuments:[]}),
+env:guard('env',{appName:'CodeIDE',appRoot:'/ext',language:'es',machineId:'x',sessionId:'x',uriScheme:'codeide'}),extensions:guard('extensions',{getExtension:()=>undefined,all:[]}),
+languages:guard('languages',{getDiagnostics:()=>[],onDidChangeDiagnostics:sin}),authentication:guard('authentication',{getSession:()=>Promise.resolve(undefined),getAccounts:()=>Promise.resolve([]),onDidChangeSessions:sin}),
+debug:guard('debug',{activeDebugSession:undefined,breakpoints:[],onDidStartDebugSession:sin,onDidTerminateDebugSession:sin,onDidChangeActiveDebugSession:sin,onDidChangeBreakpoints:sin,startDebugging:()=>Promise.resolve(false)}),lm:guard('lm',{selectChatModels:()=>Promise.resolve([])})};
+const pathM={sep:'/',join:(...a)=>norm(a.join('/')),resolve:(...a)=>'/ext/'+norm(a.join('/')),dirname:p=>String(p).replace(/\/[^\/]*$/,'')||'/',basename:(p,e)=>{const b=String(p).split('/').pop();return e&&b.endsWith(e)?b.slice(0,-e.length):b},extname:p=>{const m=/\.[^.\/]*$/.exec(p);return m?m[0]:''}};
+const fsM={readFileSync:(p,o)=>{const d=F[norm(p)];if(!d){const e=new Error('ENOENT: '+p);e.code='ENOENT';throw e}return o?dec(d):d},existsSync:p=>norm(p) in F,readdirSync:p=>{const b=norm(p),s=new Set();for(const k in F)if(!b||k.startsWith(b+'/'))s.add(k.slice(b?b.length+1:0).split('/')[0]);return[...s]},statSync:p=>{const k=norm(p),f=k in F;return{isFile:()=>f,isDirectory:()=>!f,size:f?F[k].length:0}}};
+self.process={platform:'linux',env:{},versions:{},argv:[],cwd:()=>'/ext',nextTick:f=>queueMicrotask(f),on(){},exit(){}};self.global=self;
+const res=b=>{for(const c of [b,b+'.js',b+'.json',b+'/index.js'])if(c in F)return c;if((b+'/package.json') in F){const m=JSON.parse(dec(F[b+'/package.json'])).main;if(m)return res(norm(b+'/'+m))}return null};
+const cache={};
+const load=k=>{if(cache[k])return cache[k].exports;const mod=cache[k]={exports:{}};if(k.endsWith('.json')){mod.exports=JSON.parse(dec(F[k]));return mod.exports}const d=k.replace(/\/[^\/]*$/,'');new Function('exports','require','module','__filename','__dirname',dec(F[k]))(mod.exports,mkreq(d),mod,'/ext/'+k,'/ext/'+d);return mod.exports};
+const mkreq=d=>s=>{s=String(s).replace(/^node:/,'');if(s==='vscode')return vscode;if(s==='path')return pathM;if(s==='fs'||s==='fs/promises')return fsM;if(s==='os')return{EOL:'\n',platform:()=>'linux',homedir:()=>'/',tmpdir:()=>'/tmp'};
+let k=null;if(s[0]==='.'||s[0]==='/')k=res(norm(d+'/'+s));else{let b=d;for(;;){k=res((b?b+'/':'')+'node_modules/'+s);if(k||!b)break;b=b.replace(/\/?[^\/]*$/,'')}}
+if(!k){falta('require:'+s);throw new Error('Módulo no disponible en el dispositivo: '+s)}return load(k)};
+self.onmessage=async e=>{const m=e.data;try{if(m.t==='run'){F=m.files;const mod=load(res(norm(m.main)));const ctx={subscriptions:[],extensionPath:'/ext',extensionUri:uri('/ext'),globalState:mem,workspaceState:mem,asAbsolutePath:p=>'/ext/'+norm(p),extension:{id:m.id}};if(mod.activate)await mod.activate(ctx);post({t:'listo'})}
+else if(m.t==='comando'){const f=reg[m.id];if(!f)throw new Error('Comando no registrado: '+m.id);await f()}else if(m.t==='webview-msg')wv.forEach(em=>em.fire(m.mensaje))}catch(err){post({t:'error',m:String(err&&err.message||err)})}};
+</script>
+<script type='text/plain' id='jl'>
+try{const w=new Worker(URL.createObjectURL(new Blob([WK])));w.onmessage=e=>parent.postMessage(e.data,'*');w.onerror=e=>parent.postMessage({t:'error',m:'Worker: '+e.message},'*');onmessage=e=>{if(e.source===parent)w.postMessage(e.data)};parent.postMessage({t:'jaula-lista'},'*')}catch(e){parent.postMessage({t:'error',m:'No se pudo crear el Worker aquí: '+e.message},'*')}
+</script>
+<script>
+const $=s=>document.querySelector(s),log=t=>{const l=document.createElement('li');l.textContent=t;$('#log').prepend(l)};
+const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('codeide-dispositivo',1);r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(m,f)=>{const d=await db();return new Promise((ok,no)=>{const r=f(d.transaction('p',m).objectStore('p'));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})};
+async function unzip(buf){const dv=new DataView(buf),u8=new Uint8Array(buf);let e=u8.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw Error('No es un ZIP');const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={};let omit=0;
+for(let i=0;i<n;i++){const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),us=dv.getUint32(p+24,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;if(name.endsWith('/'))continue;if(us>8e6){omit++;continue}
+const ln=dv.getUint16(lo+26,true),lx=dv.getUint16(lo+28,true),d=u8.subarray(lo+30+ln+lx,lo+30+ln+lx+cs);out[name]=m===0?d.slice():new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}return{out,omit}}
+const sha=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function instalar(buf){const {out,omit}=await unzip(buf),F={};for(const k in out)if(k.startsWith('extension/'))F[k.slice(10)]=out[k];if(!F['package.json'])throw Error('El paquete no trae package.json');
+const mf=JSON.parse(new TextDecoder().decode(F['package.json']).replace(/^\uFEFF/,'')),id=((mf.publisher||'local')+'.'+mf.name).toLowerCase();
+const cmds=((mf.contributes&&mf.contributes.commands)||[]).map(c=>({id:c.command,titulo:c.title||c.command}));
+await tx('readwrite',s=>s.put({id,nombre:mf.displayName||mf.name,version:mf.version,huella:await sha(buf),main:mf.main||'',archivos:F,cmds,omitidos:omit,peso:buf.byteLength}));
+log('✔ Guardado en el dispositivo: '+id+' v'+mf.version+(omit?' ('+omit+' archivo(s) grande(s) omitidos)':''));if(navigator.storage&&navigator.storage.persist)log('Almacenamiento persistente: '+(await navigator.storage.persist()?'concedido':'no concedido (el sistema podría borrarlo)'));listar()}
+$('#bajar').onclick=async()=>{const t=$('#pid').value.trim(),i=t.indexOf('.');try{log('Consultando Open VSX…');const info=await(await fetch('https://open-vsx.org/api/'+t.slice(0,i)+'/'+t.slice(i+1))).json();if(!info.files)throw Error('No encontrado en Open VSX');log('Bajando '+info.name+' '+info.version+'…');await instalar(await(await fetch(info.files.download)).arrayBuffer())}catch(e){log('✖ '+e.message+' (si dice "Failed to fetch", elige el archivo .vsix a mano)')}};
+$('#arch').onchange=async e=>{try{await instalar(await e.target.files[0].arrayBuffer())}catch(x){log('✖ '+x.message)}};
+async function listar(){const l=await tx('readonly',s=>s.getAll());$('#lista').innerHTML='';if(!l.length)$('#lista').textContent='Nada guardado todavía.';for(const p of l){const d=document.createElement('div');d.innerHTML='<p><b></b> <small></small></p>';d.querySelector('b').textContent=p.nombre;d.querySelector('small').textContent='v'+p.version+' · '+Math.round(p.peso/1024)+' KB · huella '+p.huella.slice(0,10);
+const r=document.createElement('button');r.textContent='Ejecutar aquí';r.onclick=()=>ejecutar(p);const b=document.createElement('button');b.className='s';b.textContent='Borrar';b.onclick=async()=>{await tx('readwrite',s=>s.delete(p.id));listar()};d.append(r,b);$('#lista').append(d)}}
+let jaula=null,faltan=new Set();
+const BOOT='<meta http-equiv="Content-Security-Policy" content="default-src \'none\';script-src \'unsafe-inline\';style-src \'unsafe-inline\';img-src data: blob:;font-src data:;media-src data:"><script>(function(){var s;window.acquireVsCodeApi=function(){return{postMessage:function(m){parent.postMessage({__wv:1,m:m},"*")},getState:function(){return s},setState:function(v){s=v}}}})()<'+'/script>';
+function ejecutar(p){if(jaula)jaula.remove();faltan.clear();$('#panel').srcdoc='';log('▶ Ejecutando '+p.id+' dentro de una jaula sin red…');
+const CSP='<meta http-equiv="Content-Security-Policy" content="default-src \'none\';script-src \'unsafe-inline\' \'unsafe-eval\' blob:;worker-src blob:;connect-src \'none\'">';
+jaula=document.createElement('iframe');jaula.sandbox='allow-scripts';jaula.style.display='none';
+jaula.srcdoc=CSP+'<script>const WK='+JSON.stringify($('#wk').textContent).replace(/<\//g,'<\\/')+';'+$('#jl').textContent+'<'+'/script>';
+jaula.onload=()=>{setTimeout(()=>jaula.contentWindow.postMessage({t:'run',id:p.id,main:p.main,files:p.archivos},'*'),50);
+const bt=$('#cmds');if(bt)bt.remove();const c=document.createElement('div');c.id='cmds';for(const m of p.cmds){const b=document.createElement('button');b.className='s';b.textContent=m.titulo;b.onclick=()=>jaula.contentWindow.postMessage({t:'comando',id:m.id},'*');c.append(b)}$('#lista').append(c)};
+document.body.append(jaula)}
+addEventListener('message',e=>{const d=e.data;if(!d||!jaula)return;if(e.source===jaula.contentWindow){if(d.t==='accion'){const a=d.a;if(a.tipo==='mensaje')log('💬 '+String(a.texto).slice(0,200));else if(a.tipo==='webview-html')$('#panel').srcdoc=BOOT+String(a.html);else if(a.tipo==='webview-mensaje')$('#panel').contentWindow.postMessage(a.mensaje,'*');else if(a.tipo==='webview-cerrar')$('#panel').srcdoc=''}
+else if(d.t==='listo')log('✔ Plugin activado en el dispositivo');else if(d.t==='error')log('✖ '+d.m);else if(d.t==='falta'&&!faltan.has(d.api)){faltan.add(d.api);log('⚠ falta: '+d.api)}}
+else if(e.source===$('#panel').contentWindow&&d.__wv)jaula.contentWindow.postMessage({t:'webview-msg',mensaje:d.m},'*')});
+listar();
+</script></body></html>
