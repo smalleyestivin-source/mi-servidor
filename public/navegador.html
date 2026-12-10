@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0c18" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<title>Navegador</title>
+<style>
+:root{
+  --bg:#f6f7fb;--panel:rgba(255,255,255,.78);--card:#fff;--txt:#14152a;--sub:#5d6178;--tenue:#8a8fa8;
+  --borde:rgba(20,21,42,.09);--campo:rgba(20,21,42,.05);--campo-foco:#fff;
+  --a1:#7c5cff;--a2:#22d3ee;--sombra:0 10px 40px rgba(20,21,42,.10);--r:16px;
+  --seguro-arriba:env(safe-area-inset-top,0px);--seguro-abajo:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0b0c18;--panel:rgba(18,19,36,.78);--card:#151629;--txt:#eef0ff;--sub:#a3a8cc;--tenue:#6f7499;
+  --borde:rgba(255,255,255,.08);--campo:rgba(255,255,255,.06);--campo-foco:#1c1d36;--sombra:0 10px 40px rgba(0,0,0,.45)}}
+:root[data-theme="dark"]{--bg:#0b0c18;--panel:rgba(18,19,36,.78);--card:#151629;--txt:#eef0ff;--sub:#a3a8cc;--tenue:#6f7499;
+  --borde:rgba(255,255,255,.08);--campo:rgba(255,255,255,.06);--campo-foco:#1c1d36;--sombra:0 10px 40px rgba(0,0,0,.45)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--txt);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+button{font:inherit;color:inherit}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ── Barra superior ── */
+.barra{position:relative;z-index:5;display:flex;align-items:center;gap:6px;padding:calc(8px + var(--seguro-arriba)) 10px 8px;
+  background:var(--panel);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-bottom:1px solid var(--borde)}
+.ib{flex:none;display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:12px;background:transparent;cursor:pointer;
+  transition:background .18s ease,transform .12s ease,opacity .2s}
+.ib:hover{background:var(--campo)}.ib:active{transform:scale(.92)}.ib:disabled{opacity:.3;pointer-events:none}
+.ib svg{width:20px;height:20px}
+.direccion{flex:1;min-width:0;position:relative;display:flex;align-items:center;height:42px;border-radius:14px;background:var(--campo);
+  border:1px solid transparent;transition:background .2s ease,border-color .2s ease,box-shadow .2s ease}
+.direccion:focus-within{background:var(--campo-foco);border-color:color-mix(in srgb,var(--a1) 55%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--a1) 16%,transparent)}
+.direccion .ico{flex:none;display:grid;place-items:center;width:36px;color:var(--tenue)}
+.direccion .ico svg{width:16px;height:16px}
+.direccion input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--txt);font-size:15px;padding:0 10px 0 0}
+.direccion input::placeholder{color:var(--tenue)}
+.progreso{position:absolute;left:0;bottom:-1px;height:2.5px;width:0;opacity:0;border-radius:2px;
+  background:linear-gradient(90deg,var(--a1),var(--a2));box-shadow:0 0 12px color-mix(in srgb,var(--a1) 70%,transparent);
+  transition:width 2.8s cubic-bezier(.08,.7,.2,1),opacity .3s ease}
+.progreso.on{opacity:1;width:82%}.progreso.fin{opacity:0;width:100%;transition:width .25s ease,opacity .45s ease .2s}
+
+/* ── Menú ── */
+.menu{position:absolute;right:10px;top:calc(56px + var(--seguro-arriba));z-index:10;min-width:230px;padding:6px;border-radius:16px;
+  background:var(--card);border:1px solid var(--borde);box-shadow:var(--sombra);transform-origin:top right;
+  opacity:0;transform:scale(.94) translateY(-4px);pointer-events:none;transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1)}
+.menu.abierto{opacity:1;transform:none;pointer-events:auto}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:11px;background:transparent;text-align:left;cursor:pointer;font-size:15px}
+.menu button:hover{background:var(--campo)}.menu button:disabled{opacity:.35;pointer-events:none}.menu svg{width:18px;height:18px;color:var(--sub)}
+.menu .sep{height:1px;margin:4px 6px;background:var(--borde)}
+.menu .marca{margin-left:auto;font-size:12px;color:var(--a1);font-weight:700}
+
+/* ── Contenido ── */
+.zona{position:relative;flex:1;min-height:0}
+.vista,.panel{position:absolute;inset:0;transition:opacity .28s ease}
+.vista{width:100%;height:100%;border:0;background:#fff;opacity:0;pointer-events:none}
+.vista.visible{opacity:1;pointer-events:auto}
+.panel{overflow:auto;-webkit-overflow-scrolling:touch;padding:0 16px calc(24px + var(--seguro-abajo));opacity:0;pointer-events:none}
+.panel.visible{opacity:1;pointer-events:auto}
+
+/* Inicio */
+.inicio{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:32px 0 12vh;text-align:center}
+.logo{width:76px;height:76px;border-radius:24px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--a1),var(--a2));box-shadow:0 18px 50px color-mix(in srgb,var(--a1) 45%,transparent);animation:flota 6s ease-in-out infinite}
+.logo svg{width:38px;height:38px}
+@keyframes flota{50%{transform:translateY(-6px)}}
+.inicio h1{margin:0;font-size:clamp(26px,6vw,34px);letter-spacing:-.025em;line-height:1.15}
+.inicio h1 span{background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.inicio p{margin:-14px 0 0;color:var(--sub)}
+.accesos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%;max-width:440px}
+.acceso{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px;border:0;border-radius:16px;background:transparent;cursor:pointer;transition:background .18s,transform .12s}
+.acceso:hover{background:var(--campo)}.acceso:active{transform:scale(.95)}
+.acceso i{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:18px;color:#fff}
+.acceso span{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* Resultados */
+.resultados{max-width:720px;margin:0 auto;padding-top:14px}
+.res-cab{font-size:13px;color:var(--tenue);margin:4px 4px 12px}
+.res{display:block;width:100%;text-align:left;padding:16px;margin-bottom:10px;border:1px solid var(--borde);border-radius:var(--r);background:var(--card);
+  cursor:pointer;transition:transform .15s ease,box-shadow .2s ease,border-color .2s;animation:sube .35s cubic-bezier(.2,.8,.2,1) both}
+.res:hover{border-color:color-mix(in srgb,var(--a1) 35%,var(--borde));box-shadow:var(--sombra)}.res:active{transform:scale(.99)}
+@keyframes sube{from{opacity:0;transform:translateY(8px)}}
+.res-sitio{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--sub);margin-bottom:6px;min-width:0}
+.res-sitio b{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11px;color:#fff;background:linear-gradient(135deg,var(--a1),var(--a2))}
+.res-sitio span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res h3{margin:0 0 4px;font-size:17px;line-height:1.3;color:color-mix(in srgb,var(--a1) 75%,var(--txt))}
+.res p{margin:0;font-size:14px;color:var(--sub);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.esqueleto{height:96px;border-radius:var(--r);margin-bottom:10px;background:linear-gradient(90deg,var(--campo) 25%,color-mix(in srgb,var(--campo) 40%,transparent) 50%,var(--campo) 75%);background-size:300% 100%;animation:brillo 1.3s linear infinite}
+@keyframes brillo{to{background-position:-150% 0}}
+.vacio{text-align:center;color:var(--sub);padding:60px 10px}
+
+/* Aviso flotante */
+.toast{position:fixed;left:50%;bottom:calc(20px + var(--seguro-abajo));z-index:20;transform:translate(-50%,20px);opacity:0;max-width:calc(100% - 32px);
+  padding:12px 16px;border-radius:14px;background:var(--txt);color:var(--bg);font-size:14px;box-shadow:var(--sombra);transition:opacity .25s,transform .3s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (min-width:521px){.solo-movil{display:none!important}}
+@media (max-width:520px){.solo-ancho{display:none}.barra{gap:2px;padding-left:6px;padding-right:6px}.ib{width:38px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="barra">
+  <button class="ib" id="atras" aria-label="Atrás" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button class="ib solo-ancho" id="adelante" aria-label="Adelante" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+  <form class="direccion" id="form" role="search" autocomplete="off">
+    <span class="ico" id="ico" aria-hidden="true"></span>
+    <label class="sr" for="campo">Buscar o escribir una dirección</label>
+    <input id="campo" type="text" inputmode="url" enterkeyhint="go" spellcheck="false" autocapitalize="off" placeholder="Busca o escribe una dirección">
+    <div class="progreso" id="progreso"></div>
+  </form>
+  <button class="ib" id="recargar" aria-label="Recargar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  <button class="ib" id="mas" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg></button>
+  <div class="menu" id="menu" role="menu">
+    <button role="menuitem" id="m-adelante" class="solo-movil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Adelante</button>
+    <button role="menuitem" id="m-inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"/></svg>Inicio</button>
+    <button role="menuitem" id="m-escritorio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Versión de escritorio<span class="marca" id="m-escritorio-marca"></span></button>
+    <div class="sep"></div>
+    <button role="menuitem" id="m-original"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Abrir en el sitio original</button>
+    <button role="menuitem" id="m-copiar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copiar dirección</button>
+  </div>
+</header>
+
+<main class="zona">
+  <!-- Doble aislamiento: el atributo sandbox aquí + la cabecera CSP sandbox que envía el servidor -->
+  <iframe class="vista" id="vista" title="Página web" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+  <section class="panel" id="panel" aria-live="polite"></section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const API = location.origin;
+  const el = { campo: $('campo'), form: $('form'), ico: $('ico'), vista: $('vista'), panel: $('panel'), prog: $('progreso'), atras: $('atras'), adelante: $('adelante'), menu: $('menu'), mas: $('mas'), toast: $('toast') };
+  const ICO = {
+    buscar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    candado: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    abierto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
+  };
+  const ACCESOS = [
+    ['Wikipedia', 'es.wikipedia.org', '#3b3f58'], ['MDN', 'developer.mozilla.org', '#111827'],
+    ['Noticias', 'news.ycombinator.com', '#f97316'], ['GitHub', 'github.com', '#24292f'],
+  ];
+
+  // ── Estado: historial propio (la vista vive en un origen aislado y no se puede leer desde aquí) ──
+  const hist = []; let pos = -1; let escritorio = false; let srcActual = null;   // srcActual: lo que el iframe muestra de verdad
+  const actual = () => hist[pos] || { tipo: 'inicio' };
+  const guardar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (_) {} };
+  const leer = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  escritorio = leer('nav.escritorio') === '1';
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dominioDe = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
+  let tToast; const avisar = (m) => { el.toast.textContent = m; el.toast.classList.add('on'); clearTimeout(tToast); tToast = setTimeout(() => el.toast.classList.remove('on'), 2600); };
+
+  function cargando(on) {
+    el.prog.classList.remove('on', 'fin'); void el.prog.offsetWidth;
+    el.prog.classList.add(on ? 'on' : 'fin');
+  }
+
+  function pintarBarra() {
+    const e = actual();
+    el.atras.disabled = pos <= 0; el.adelante.disabled = pos >= hist.length - 1; $('m-adelante').disabled = el.adelante.disabled;
+    if (document.activeElement === el.campo) return;
+    if (e.tipo === 'pagina') { el.campo.value = e.dominio || dominioDe(e.url) || ''; el.ico.innerHTML = /^https:/.test(e.url || '') ? ICO.candado : ICO.abierto; }
+    else if (e.tipo === 'busqueda') { el.campo.value = e.q; el.ico.innerHTML = ICO.buscar; }
+    else { el.campo.value = ''; el.ico.innerHTML = ICO.buscar; }
+    document.title = e.titulo || (e.tipo === 'busqueda' ? e.q + ' — Buscar' : 'Navegador');
+    $('m-escritorio-marca').textContent = escritorio ? 'Activa' : '';
+  }
+
+  function mostrar() {
+    const e = actual();
+    const esPagina = e.tipo === 'pagina';
+    el.vista.classList.toggle('visible', esPagina);
+    el.panel.classList.toggle('visible', !esPagina);
+    if (esPagina) { if (srcActual !== e.vista) { cargando(true); srcActual = e.vista; el.vista.src = e.vista; } }
+    else { srcActual = null; el.vista.removeAttribute('src'); e.tipo === 'busqueda' ? pintarResultados(e) : pintarInicio(); }
+    pintarBarra();
+  }
+
+  function empujar(e) { hist.splice(pos + 1); hist.push(e); pos = hist.length - 1; mostrar(); }
+
+  // ── Pantallas propias ──
+  function pintarInicio() {
+    el.panel.innerHTML = '<div class="inicio"><div class="logo">' + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>'
+      + '</div><h1>Explora la web <span>a tu manera</span></h1><p>Sitios con su diseño real, sin anuncios que ejecuten código.</p><div class="accesos">'
+      + ACCESOS.map(([n, d, c]) => '<button class="acceso" data-ir="' + esc(d) + '"><i style="background:' + c + '">' + esc(n[0]) + '</i><span>' + esc(n) + '</span></button>').join('')
+      + '</div></div>';
+  }
+
+  function pintarResultados(e) {
+    if (!e.resultados) { el.panel.innerHTML = '<div class="resultados">' + '<div class="esqueleto"></div>'.repeat(5) + '</div>'; return; }
+    if (e.error) { el.panel.innerHTML = '<div class="resultados"><div class="vacio">' + esc(e.error) + '</div></div>'; return; }
+    if (!e.resultados.length) { el.panel.innerHTML = '<div class="resultados"><div class="vacio">' + esc(e.aviso || 'No se encontraron resultados.') + '</div></div>'; return; }
+    el.panel.innerHTML = '<div class="resultados"><div class="res-cab">Resultados para «' + esc(e.q) + '»' + (e.fuente ? ' · ' + esc(e.fuente) : '') + '</div>'
+      + e.resultados.map((r, i) => {
+        const d = dominioDe(r.url);
+        return '<button class="res" data-i="' + i + '" style="animation-delay:' + Math.min(i * 40, 400) + 'ms"><div class="res-sitio"><b>' + esc((d[0] || '?').toUpperCase()) + '</b><span>' + esc(d) + '</span></div>'
+          + '<h3>' + esc(r.titulo) + '</h3>' + (r.resumen ? '<p>' + esc(r.resumen) + '</p>' : '') + '</button>';
+      }).join('') + '</div>';
+    el.panel.scrollTop = 0;
+  }
+
+  // ── Peticiones al servidor ──
+  async function pedir(ruta) {
+    const key = leer('nav.appkey');
+    const r = await fetch(API + ruta, { headers: key ? { 'x-app-key': key } : {} });
+    if (r.status === 401) {
+      const k = prompt('Este servidor pide la llave de la app (APP_KEY):');
+      if (k) { guardar('nav.appkey', k.trim()); return pedir(ruta); }
+      throw new Error('Falta la llave de la app');
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok && !j.vista_url) throw new Error(j.error || 'Error ' + r.status);
+    return j;
+  }
+
+  async function ir(texto) {
+    texto = String(texto || '').trim(); if (!texto) return;
+    el.campo.blur(); cargando(true);
+    try {
+      const j = await pedir('/api/navegar/abrir?url=' + encodeURIComponent(texto) + (escritorio ? '&escritorio=1' : ''));
+      if (j.tipo === 'busqueda') return buscar(j.termino);
+      if (j.tipo === 'bloqueada') { cargando(false); return avisar(j.aviso || 'Página bloqueada'); }
+      empujar({ tipo: 'pagina', vista: j.vista_url, url: j.url_original, titulo: j.titulo, dominio: j.dominio });
+    } catch (e) { cargando(false); avisar(e.message); }
+  }
+
+  async function buscar(q) {
+    const e = { tipo: 'busqueda', q, resultados: null }; empujar(e);
+    try {
+      const j = await pedir('/api/buscar-web?q=' + encodeURIComponent(q));
+      e.resultados = j.resultados || []; e.fuente = j.fuente; e.aviso = j.aviso; if (!j.exito) e.error = j.error;
+    } catch (err) { e.resultados = []; e.error = err.message; }
+    cargando(false);
+    if (actual() === e) pintarResultados(e);
+  }
+
+  function abrirResultado(r) {
+    if (r.navegar_api) return empujar({ tipo: 'pagina', vista: new URL(r.navegar_api, API).toString(), url: r.url, titulo: r.titulo, dominio: dominioDe(r.url) });
+    ir(r.url);   // resultado sin enlace firmado (p. ej. servidor viejo): se abre por la barra
+  }
+
+  // ── Mensajes que manda la página (script propio inyectado por el servidor) ──
+  addEventListener('message', (ev) => {
+    if (ev.source !== el.vista.contentWindow || !ev.data || ev.data.fuente !== 'mi-navegador') return;
+    const d = ev.data; const e = actual();
+    if (d.tipo === 'navegando') { cargando(true); if (d.destino && document.activeElement !== el.campo) el.campo.value = dominioDe(d.destino); }
+    if (d.tipo === 'volver') atras();
+    if (d.tipo === 'cargada') {
+      cargando(false); if (d.vista_url) srcActual = d.vista_url;
+      if (e.tipo === 'pagina' && d.vista_url && d.vista_url !== e.vista) {
+        // el usuario tocó un enlace dentro de la página: nueva entrada en el historial
+        hist.splice(pos + 1); hist.push({ tipo: 'pagina', vista: d.vista_url, url: d.url_original, titulo: d.titulo, dominio: d.dominio }); pos = hist.length - 1;
+      } else if (e.tipo === 'pagina') Object.assign(e, { url: d.url_original || e.url, titulo: d.titulo || e.titulo, dominio: d.dominio || e.dominio });
+      pintarBarra();
+    }
+  });
+  el.vista.addEventListener('load', () => cargando(false));
+
+  // ── Controles ──
+  function atras() { if (pos > 0) { pos--; mostrar(); } }
+  el.atras.onclick = atras;
+  const adelante = () => { if (pos < hist.length - 1) { pos++; mostrar(); } };
+  el.adelante.onclick = adelante;
+  $('recargar').onclick = () => { const e = actual(); if (e.tipo === 'pagina') { cargando(true); srcActual = e.vista; el.vista.src = e.vista; } else if (e.tipo === 'busqueda') { hist.splice(pos, 1); pos--; buscar(e.q); } };
+  el.form.onsubmit = (ev) => { ev.preventDefault(); ir(el.campo.value); };
+  el.campo.addEventListener('focus', () => { const e = actual(); if (e.tipo === 'pagina' && e.url) el.campo.value = e.url; requestAnimationFrame(() => el.campo.select()); });
+  el.campo.addEventListener('blur', () => setTimeout(pintarBarra, 120));
+  el.panel.addEventListener('click', (ev) => {
+    const a = ev.target.closest('[data-ir]'); if (a) return ir(a.dataset.ir);
+    const r = ev.target.closest('[data-i]'); if (r) abrirResultado(actual().resultados[Number(r.dataset.i)]);
+  });
+  const cerrarMenu = () => { el.menu.classList.remove('abierto'); el.mas.setAttribute('aria-expanded', 'false'); };
+  el.mas.onclick = (ev) => { ev.stopPropagation(); const a = el.menu.classList.toggle('abierto'); el.mas.setAttribute('aria-expanded', String(a)); };
+  document.addEventListener('click', (ev) => { if (!el.menu.contains(ev.target)) cerrarMenu(); });
+  addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarMenu(); if (ev.altKey && ev.key === 'ArrowLeft') atras(); });
+  $('m-adelante').onclick = () => { cerrarMenu(); adelante(); };
+  $('m-inicio').onclick = () => { cerrarMenu(); empujar({ tipo: 'inicio' }); };
+  $('m-escritorio').onclick = () => {
+    cerrarMenu(); escritorio = !escritorio; guardar('nav.escritorio', escritorio ? '1' : null);
+    avisar(escritorio ? 'Versión de escritorio activada' : 'Versión móvil activada');
+    const e = actual(); if (e.tipo === 'pagina' && e.url) { hist.splice(pos, 1); pos--; ir(e.url); } else pintarBarra();
+  };
+  $('m-original').onclick = () => { cerrarMenu(); const e = actual(); if (e.url) window.open(e.url, '_blank', 'noopener'); else avisar('No hay una página abierta'); };
+  $('m-copiar').onclick = async () => { cerrarMenu(); const e = actual(); if (!e.url) return avisar('No hay una página abierta'); try { await navigator.clipboard.writeText(e.url); avisar('Dirección copiada'); } catch (_) { avisar(e.url); } };
+
+  // ?u=… abre una dirección o búsqueda al entrar (útil para enlazar desde tu app)
+  const inicial = new URLSearchParams(location.search).get('u');
+  empujar({ tipo: 'inicio' });
+  if (inicial) ir(inicial);
+})();
+</script>
+</body>
+</html>

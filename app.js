@@ -1081,13 +1081,20 @@ app.post('/api/voz-silabas/:vozId/generar', async (req, res) => {
 });
 
 
-// ── Modo lectura: a cada resultado de búsqueda (menos Wikipedia) se le añade un enlace FIRMADO "leer_api".
-// Si el archivo lector.js faltara en el repo, la búsqueda sigue funcionando igual, solo sin ese campo.
-let _lector;
+// ── A cada resultado de búsqueda se le añaden dos enlaces FIRMADOS:
+//    "navegar_api" → Vista completa (la página con su diseño real, sin JavaScript) — navegador.js
+//    "leer_api"    → Modo lectura (solo texto e imágenes, respaldo) — lector.js (menos Wikipedia, que trae articulo_api)
+// Si alguno de los dos archivos faltara, la búsqueda sigue funcionando igual, solo sin ese campo.
+let _lector, _navegador;
 function conEnlacesDeLectura(r) {
+    if (!r || !Array.isArray(r.resultados)) return r;
+    try {
+        if (_navegador === undefined) _navegador = require('./navegador');
+        if (_navegador) r.resultados = _navegador.agregarEnlacesNavegador(r.resultados);
+    } catch (e) { console.error('[navegador] no disponible: ' + e.message); _navegador = null; }
     try {
         if (_lector === undefined) _lector = require('./lector');
-        if (_lector && r && Array.isArray(r.resultados)) r.resultados = _lector.agregarEnlacesLectura(r.resultados);
+        if (_lector) r.resultados = _lector.agregarEnlacesLectura(r.resultados);
     } catch (e) { console.error('[lector] no disponible: ' + e.message); _lector = null; }
     return r;
 }
@@ -1095,6 +1102,12 @@ try {
     require('./lector').attachLector(app, { rateLimit });
 } catch (e) {
     console.error('[lector] no se activó: ' + e.message);
+}
+// ── Navegador "Vista completa": /api/navegar, /api/navegar/abrir, /api/navegar/recurso — interfaz de prueba en /navegador.html
+try {
+    require('./navegador').attachNavegador(app, { rateLimit, verificarAppKey });
+} catch (e) {
+    console.error('[navegador] no se activó: ' + e.message);
 }
 
 // ── Buscador de videos libres: Dailymotion + Internet Archive (dominio público) + PeerTube (CC) ──
@@ -1145,7 +1158,7 @@ const MS_HOST_RE = /(^|\.)(visualstudio\.com|vsassets\.io|vo\.msecnd\.net)$/i;
 const esHostMicrosoft = (u) => { try { return MS_HOST_RE.test(new URL(String(u || '')).hostname); } catch (_) { return false; } };
 app.post('/api/marketplace-search', async (req, res) => {
     try {
-        const query = String((req.body && req.body.query) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().slice(0, 100); // "Ápk" = "apk"
+        const query = String((req.body && req.body.query) || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().slice(0, 100); // "Ápk" = "apk"
         const size = Math.max(1, Math.min(50, parseInt(req.body && req.body.pageSize, 10) || 30));
         const url = 'https://open-vsx.org/api/-/search?query=' + encodeURIComponent(query) + '&size=' + size;
         const upstream = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
