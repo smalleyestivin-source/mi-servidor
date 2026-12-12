@@ -1,0 +1,23 @@
+# Configuración de SearXNG para ser usado por mi-servidor-v2 (variable SEARXNG_URLS).
+# La clave secreta NO va aquí: se pone en Render con la variable SEARXNG_SECRET.
+use_default_settings: true
+
+general:
+  instance_name: "mi-buscador"
+  enable_metrics: false
+
+search:
+  safe_search: 2          # búsqueda segura estricta (tu público incluye menores)
+  autocomplete: ""
+  formats:
+    - html
+    - json                # mi-servidor-v2 lo pide en formato JSON
+
+server:
+  limiter: false          # el limitador bloquearía a mi-servidor-v2 (es un robot); el límite lo pone tu servidor
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 5.0    # cada motor tiene 5 s; así responde antes del límite de 8 s de mi-servidor-v2
+  max_request_timeout: 7.0
