@@ -106,7 +106,7 @@ const TERMINOS_BLOQUEADOS = new Set(['porn', 'porno', 'pornografia', 'pornografi
     'puta', 'putas', 'fetish', 'fetiche', 'rule34']);
 // Compara palabra por palabra (así "Essex" o "sexto" no se bloquean por error)
 function terminoBloqueado(termino) {
-    const palabras = String(termino || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const palabras = String(termino || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     return palabras.some((w) => TERMINOS_BLOQUEADOS.has(w));
 }
 const respuestaBloqueada = () => ({ exito: true, resultados: [], modo_seguro: true, aviso: 'Esta búsqueda no está permitida en el modo seguro.' });
@@ -298,7 +298,77 @@ async function obtenerArticulo(titulo, idioma) {
     }
 }
 
+// ── SITIO OFICIAL (Wikidata, gratis y sin clave) ──
+// Si buscas "roblox", Wikidata sabe que su sitio oficial es roblox.com (propiedad P856). Se pone de PRIMERO, marcado
+// con oficial:true. Solo se acepta si el nombre de la entidad coincide con lo buscado (así "como hacer pan" no devuelve nada raro).
+const cacheOficial = new Map(); // termino -> { t, r }  (1 h si hubo sitio, 10 min si no)
+const normalizarBusqueda = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function nombreCoincide(termino, etiqueta) {
+    const t = normalizarBusqueda(termino), e = normalizarBusqueda(etiqueta);
+    if (!t || !e) return false;
+    if (t === e) return true;
+    return e.length >= 3 && t.split(' ').length <= 3 && (' ' + t + ' ').includes(' ' + e + ' ');
+}
+function hostDe(u) { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; } }
+function webOficialDeEntidad(ent) {
+    const lista = (ent && ent.claims && ent.claims.P856) || [];
+    const buenas = lista.filter((c) => c.rank !== 'deprecated' && c.mainsnak && c.mainsnak.datavalue && typeof c.mainsnak.datavalue.value === 'string');
+    const elegida = buenas.find((c) => c.rank === 'preferred') || buenas[0];
+    const url = elegida && elegida.mainsnak.datavalue.value;
+    return url && /^https?:\/\//i.test(url) ? url : null;
+}
+async function sitioOficial(termino) {
+    const t = String(termino || '').replace(/\s+/g, ' ').trim();
+    if (t.length < 2 || t.length > 60) return null;
+    const ck = normalizarBusqueda(t);
+    const c = cacheOficial.get(ck);
+    if (c && Date.now() < c.hasta) return c.r;
+    let r = null;
+    try {
+        for (const lang of ['es', 'en']) {
+            const busq = await getJsonSimple('https://www.wikidata.org/w/api.php?action=wbsearchentities&type=item&limit=3&format=json&origin=*&language=' + lang + '&uselang=' + lang + '&search=' + encodeURIComponent(t), null, 6000);
+            const candidatos = (busq.search || []).filter((x) => nombreCoincide(t, x.label || x.match && x.match.text)).slice(0, 2);
+            for (const cand of candidatos) {
+                const d = await getJsonSimple('https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|labels|descriptions&languages=es|en&format=json&origin=*&ids=' + encodeURIComponent(cand.id), null, 6000);
+                const ent = d.entities && d.entities[cand.id];
+                const url = webOficialDeEntidad(ent);
+                if (!url) continue;
+                const etiqueta = (ent.labels && ((ent.labels.es || ent.labels.en) || {}).value) || cand.label || t;
+                if (busquedaSegura() && terminoBloqueado(etiqueta)) return null;
+                const desc = (ent.descriptions && ((ent.descriptions.es || ent.descriptions.en) || {}).value) || '';
+                r = { titulo: etiqueta + ' — sitio oficial', url, resumen: desc ? desc.charAt(0).toUpperCase() + desc.slice(1) + '.' : 'Sitio web oficial.', motor: 'wikidata', oficial: true };
+                break;
+            }
+            if (r) break;
+        }
+    } catch (e) { console.error('[sitio-oficial] ' + e.message); }
+    if (cacheOficial.size > 300) cacheOficial.clear();
+    cacheOficial.set(ck, { r, hasta: Date.now() + (r ? 60 : 10) * 60 * 1000 });
+    return r;
+}
+
+// Búsqueda final: sitio oficial primero + resultados del motor + Wikipedia como complemento (sin repetir sitios).
 async function buscarWeb(termino) {
+    const base = await buscarWebBase(termino);
+    if (!base || !base.exito || base.modo_seguro || !Array.isArray(base.resultados)) return base;
+    const [oficial, wiki] = await Promise.allSettled([
+        sitioOficial(termino),
+        base.fuente === 'wikipedia' || base.resultados.length >= 12 ? Promise.resolve([]) : buscarEnWikipedia(termino)
+    ]);
+    let lista = base.resultados.slice();
+    const ofi = oficial.status === 'fulfilled' ? oficial.value : null;
+    if (ofi) {
+        const h = hostDe(ofi.url);
+        lista = [ofi].concat(lista.filter((r) => hostDe(r.url) !== h));
+    }
+    if (wiki.status === 'fulfilled' && Array.isArray(wiki.value)) {
+        const vistos = new Set(lista.map((r) => r.url));
+        for (const w of wiki.value.slice(0, 4)) if (!vistos.has(w.url)) lista.push(w);
+    }
+    return Object.assign({}, base, { resultados: lista });
+}
+
+async function buscarWebBase(termino) {
     if (busquedaSegura() && terminoBloqueado(termino)) return respuestaBloqueada();
     const enCache = await buscarEnCache(termino, 'web');
     if (enCache) {
@@ -443,4 +513,4 @@ async function buscarVideos(termino) {
     return { exito: true, resultados: resultado.resultados, deCache: false, fuente: resultado.fuente };
 }
 
-module.exports = { buscarWeb, buscarVideos, buscarLibrerias, obtenerArticulo, seccionarExtracto, parsearDuckDuckGoLite, busquedaSegura, terminoBloqueado };
+module.exports = { buscarWeb, sitioOficial, nombreCoincide, buscarVideos, buscarLibrerias, obtenerArticulo, seccionarExtracto, parsearDuckDuckGoLite, busquedaSegura, terminoBloqueado };
