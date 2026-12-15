@@ -49,51 +49,94 @@ async function guardarEnCache(termino, resultados, fuente, tipo = 'web') {
     );
 }
 
-async function buscarEnUnaInstancia(base, termino, categoria = 'general') {
-    const url = `${base}?q=${encodeURIComponent(termino)}&format=json&categories=${categoria}${busquedaSegura() ? '&safesearch=2' : ''}`;
+// Pide UNA página de resultados a SearXNG. 15 s: el servicio gratis de Render se "duerme" y tarda en despertar.
+async function pedirSearXNG(base, termino, categoria = 'general', pagina = 1) {
+    const url = `${base}?q=${encodeURIComponent(termino)}&format=json&categories=${categoria}&pageno=${pagina}${busquedaSegura() ? '&safesearch=2' : ''}`;
     const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 8000);
+    const t = setTimeout(() => controller.abort(), 15000);
     try {
         const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: controller.signal });
-        clearTimeout(t);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (categoria === 'videos') {
-            return (data.results || []).slice(0, 10).map(r => ({
-                titulo: r.title,
-                url: r.url,
-                miniatura: r.thumbnail || r.img_src || null,
-                duracion: r.length || null,
-                motor: r.engine || 'desconocido'
-            }));
-        }
-        return (data.results || []).slice(0, 10).map(r => ({
+        return await res.json();
+    } finally { clearTimeout(t); }
+}
+function mapearResultadosSearX(data, categoria) {
+    const lista = (data && data.results) || [];
+    if (categoria === 'videos') {
+        return lista.slice(0, 20).map(r => ({
             titulo: r.title,
             url: r.url,
-            resumen: r.content || '',
+            miniatura: r.thumbnail || r.img_src || null,
+            duracion: r.length || null,
             motor: r.engine || 'desconocido'
         }));
-    } catch (e) {
-        clearTimeout(t);
-        throw e;
     }
+    return lista.slice(0, 30).map(r => ({
+        titulo: r.title,
+        url: r.url,
+        resumen: r.content || '',
+        motor: r.engine || 'desconocido'
+    }));
+}
+// Clave para detectar la misma página repetida (sin http/https, sin www., sin "/" final)
+function claveUrl(u) {
+    try { const x = new URL(u); return x.hostname.replace(/^www\./, '').toLowerCase() + x.pathname.replace(/\/+$/, '') + x.search; }
+    catch (_) { return String(u); }
+}
+function unirResultados(listas, max = 40) {
+    const vistos = new Set(), out = [];
+    for (const l of listas) for (const r of l) {
+        if (!r || !r.url || !r.titulo) continue;
+        const k = claveUrl(r.url);
+        if (vistos.has(k)) continue;
+        vistos.add(k); out.push(r);
+        if (out.length >= max) return out;
+    }
+    return out;
+}
+// Lo que SearXNG devuelve además de la lista: tarjeta de información, búsquedas relacionadas y respuestas directas
+function extrasSearX(d) {
+    const ib = ((d && d.infoboxes) || [])[0];
+    const infobox = ib ? {
+        titulo: limpiarHtml(ib.infobox || ''),
+        contenido: limpiarHtml(ib.content || '').slice(0, 600),
+        imagen: ib.img_src || null,
+        enlaces: (ib.urls || []).filter(u => u && /^https?:\/\//i.test(u.url)).slice(0, 8).map(u => ({ titulo: limpiarHtml(u.title || ''), url: u.url }))
+    } : null;
+    const sugerencias = [...new Set(((d && d.suggestions) || []).filter(x => typeof x === 'string'))].slice(0, 8);
+    const respuestas = ((d && d.answers) || []).map(a => limpiarHtml(typeof a === 'string' ? a : (a && a.answer) || '')).filter(Boolean).slice(0, 3);
+    return { infobox, sugerencias, respuestas };
+}
+
+async function buscarEnUnaInstancia(base, termino, categoria = 'general') {
+    return mapearResultadosSearX(await pedirSearXNG(base, termino, categoria, 1), categoria);
 }
 
 // Prueba tu instancia propia primero; si falla o tarda mucho, cae a las
 // de respaldo en orden — igual que el balanceo del resto del servidor.
+// En la búsqueda general pide 2 páginas a la vez y las une sin repetir (hasta 40 resultados).
 async function buscarEnSearXNG(termino, categoria = 'general') {
     if (!SEARXNG_URLS.length) throw new Error('Falta SEARXNG_URLS (o SEARXNG_URL) en las variables de entorno');
     let ultimoError = null;
     for (const base of SEARXNG_URLS) {
         try {
-            const resultados = await buscarEnUnaInstancia(base, termino, categoria);
-            if (resultados.length) return { resultados, fuente: base };
+            const paginas = categoria === 'general' ? [1, 2] : [1];
+            const r = await Promise.allSettled(paginas.map((p) => pedirSearXNG(base, termino, categoria, p)));
+            if (r[0].status !== 'fulfilled') throw r[0].reason;
+            const datas = r.filter(x => x.status === 'fulfilled').map(x => x.value);
+            const resultados = unirResultados(datas.map(d => mapearResultadosSearX(d, categoria)));
+            if (resultados.length) return { resultados, fuente: base, extras: extrasSearX(datas[0]) };
         } catch (e) {
             ultimoError = e;
             continue;
         }
     }
     throw ultimoError || new Error('Ninguna instancia de SearXNG respondió');
+}
+
+// Despierta el servicio de búsqueda al arrancar (el plan gratis de Render lo duerme tras 15 min sin uso)
+for (const base of SEARXNG_URLS) {
+    fetch(base.replace(/\/search\/?$/, '') + '/healthz', { signal: AbortSignal.timeout(60000) }).catch(() => {});
 }
 
 
@@ -356,7 +399,11 @@ async function buscarWeb(termino) {
         base.fuente === 'wikipedia' || base.resultados.length >= 12 ? Promise.resolve([]) : buscarEnWikipedia(termino)
     ]);
     let lista = base.resultados.slice();
-    const ofi = oficial.status === 'fulfilled' ? oficial.value : null;
+    let ofi = oficial.status === 'fulfilled' ? oficial.value : null;
+    if (!ofi && base.infobox) {   // respaldo: la tarjeta de información de SearXNG suele traer el "sitio oficial"
+        const e = (base.infobox.enlaces || []).find(x => /oficial|official/i.test(x.titulo || ''));
+        if (e) ofi = { titulo: (base.infobox.titulo || termino) + ' — sitio oficial', url: e.url, resumen: base.infobox.contenido ? base.infobox.contenido.slice(0, 200) : 'Sitio web oficial.', motor: 'searxng-infobox', oficial: true };
+    }
     if (ofi) {
         const h = hostDe(ofi.url);
         lista = [ofi].concat(lista.filter((r) => hostDe(r.url) !== h));
@@ -404,7 +451,7 @@ async function buscarWebBase(termino) {
     }
 
     await guardarEnCache(termino, resultado.resultados, resultado.fuente, 'web');
-    return { exito: true, resultados: resultado.resultados, deCache: false, fuente: resultado.fuente };
+    return Object.assign({ exito: true, resultados: resultado.resultados, deCache: false, fuente: resultado.fuente }, resultado.extras || {});
 }
 
 // ── Búsqueda de videos — junta YouTube, Vimeo, Dailymotion, sin API keys ──
