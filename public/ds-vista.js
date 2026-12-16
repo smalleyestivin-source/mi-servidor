@@ -42,4 +42,35 @@
         return true;
     }
     window.MiVista = { abrir: abrir, cerrar: cerrar };
+
+    // Sitios que son aplicaciones (no páginas) o archivos directos: se abren como siempre, no con la Vista completa.
+    var NO_VISTA = /(^|\.)(youtube\.com|youtu\.be|play\.google\.com|vimeo\.com|dailymotion\.com|tiktok\.com|instagram\.com|facebook\.com|x\.com|twitter\.com|spotify\.com|netflix\.com)$/i;
+    var ARCHIVO = /\.(mp4|webm|mp3|wav|ogg|pdf|zip|apk|png|jpe?g|gif|webp|svg)(\?|#|$)/i;
+    function sirveVista(url) {
+        try {
+            var u = new URL(String(url));
+            return /^https?:$/.test(u.protocol) && !NO_VISTA.test(u.hostname) && !ARCHIVO.test(u.pathname + u.search);
+        } catch (e) { return false; }
+    }
+
+    // Engancha dsAbrir de la app (si es una función global): los resultados web se abren con su diseño completo.
+    // Si algo no está disponible (p. ej. dsEsAdulto) NO se intercepta: se usa el comportamiento de siempre.
+    function enganchar() {
+        var orig = window.dsAbrir;
+        if (typeof orig !== 'function') return false;
+        if (orig.__vista) return true;
+        var nuevo = function (url, titulo) {
+            try {
+                if (url && !window.__dsSinVista && typeof window.dsEsAdulto === 'function' && !window.dsEsAdulto(url) && sirveVista(url) && abrir(url, titulo)) return;
+            } catch (e) { /* si algo falla, sigue el camino original */ }
+            return orig.apply(this, arguments);
+        };
+        nuevo.__vista = true;
+        window.dsAbrir = nuevo;
+        return true;
+    }
+    var intentos = 0, reloj = setInterval(function () {
+        if (enganchar() || ++intentos > 80) clearInterval(reloj);   // reintenta 20 s: la app puede cargar después
+    }, 250);
+    window.MiVista.sirveVista = sirveVista;
 })();
