@@ -2,7 +2,7 @@
    Uso: MiVista.abrir(url, titulo)  ·  Cerrar: botón ✕, tecla Esc o MiVista.cerrar() */
 (function () {
     'use strict';
-    var BASE = (window.MI_SERVIDOR_BASE || '').replace(/\/+$/, '');
+    function base() { return (window.MI_SERVIDOR_BASE || 'https://mi-servidor-v2.onrender.com').replace(/\/+$/, ''); }
     function el(tag, css, texto) {
         var e = document.createElement(tag);
         if (css) e.style.cssText = css;
@@ -16,7 +16,7 @@
     }
     function onTecla(ev) { if (ev.key === 'Escape') cerrar(); }
     function abrir(url, titulo) {
-        if (!BASE || !/^https?:\/\//i.test(String(url))) return false;
+        if (!/^https?:\/\//i.test(String(url))) return false;
         cerrar();
         var o = el('div', 'position:fixed;inset:0;z-index:2147483000;background:#0b1020;display:flex;flex-direction:column;animation:dsVistaIn .18s ease-out');
         o.id = 'ds-vista';
@@ -27,7 +27,7 @@
         barra.appendChild(x);
         barra.appendChild(el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', titulo || url));
         var f = el('iframe', 'flex:1;border:0;width:100%;background:#fff');
-        f.src = BASE + '/navegador?u=' + encodeURIComponent(url);
+        f.src = base() + '/navegador?u=' + encodeURIComponent(url);
         f.title = 'Vista completa';
         o.appendChild(barra);
         o.appendChild(f);
@@ -69,8 +69,27 @@
         window.dsAbrir = nuevo;
         return true;
     }
+
+    // El navegador interno (DevHub) tiene modos Móvil / Escritorio / Lectura. Cuando está en modo Lectura,
+    // su gancho window.cideDhHook devuelve true: en ese caso mostramos la Vista completa en lugar del texto plano.
+    function enganchar2() {
+        var orig = window.cideDhHook;
+        if (typeof orig !== 'function') return false;
+        if (orig.__vista) return true;
+        var nuevo = function (url) {
+            var r = orig.apply(this, arguments);
+            try {
+                if (r === true && url && !window.__dsSinVista && typeof window.dsEsAdulto === 'function' && !window.dsEsAdulto(url) && sirveVista(url)) abrir(url, url);
+            } catch (e) { /* sigue con el modo Lectura de siempre */ }
+            return r;
+        };
+        nuevo.__vista = true;
+        window.cideDhHook = nuevo;
+        return true;
+    }
     var intentos = 0, reloj = setInterval(function () {
-        if (enganchar() || ++intentos > 80) clearInterval(reloj);   // reintenta 20 s: la app puede cargar después
+        var a = enganchar(), b = enganchar2();
+        if ((a && b) || ++intentos > 120) clearInterval(reloj);   // reintenta 30 s: la app puede cargar después
     }, 250);
     window.MiVista.sirveVista = sirveVista;
 })();
