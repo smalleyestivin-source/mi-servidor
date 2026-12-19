@@ -1,0 +1,13 @@
+name = "codeide-comunidad"
+main = "worker.js"
+compatibility_date = "2026-10-24"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "codeide-comunidad"
+database_id = "995dcd4f-4781-4b73-bbcb-94bdaf95db7c"
+
+# Cuando se active R2 en Cloudflare, quita el # de estas lineas:
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "codeide-archivos"
