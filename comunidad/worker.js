@@ -120,6 +120,8 @@ function limpiar(b) {
   return { v: { kind, name, description, category, url, html, logo, shots: JSON.stringify(shots), config, requires: kind === 'html' || kind === 'mod' || kind === 'otro' ? 0 : b.requires_auth ? 1 : 0, ad: Math.max(0, Math.min(3, Number(b.ad_cost) || 0)) } };
 }
 
+const bloqueado = async (env, id) => !!(await env.DB.prepare('SELECT 1 AS x FROM bans WHERE user_id=?').bind(id).first());
+
 async function leerJson(req) {
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_BODY) return null;
@@ -169,6 +171,7 @@ async function manejar(req, env, ctx) {
   if (p === '/conectores' && m === 'POST') {
     const u = await usuario(req, env);
     if (!u) return fail(401, 'Inicia sesión para publicar');
+    if (await bloqueado(env, u.id)) return fail(403, 'Tu cuenta no puede publicar');
     if (!(await limite(env, 'pub:' + u.id, 20))) return fail(429, 'Demasiadas publicaciones hoy');
     const b = await leerJson(req);
     if (!b) return fail(413, 'Datos inválidos o demasiado grandes');
@@ -191,6 +194,7 @@ async function manejar(req, env, ctx) {
       const r = await DB.prepare('SELECT user_id FROM items WHERE id=?').bind(id).first();
       if (!r) return fail(404, 'No existe');
       if (r.user_id !== u.id) return fail(403, 'No es tuyo');
+      if (m !== 'DELETE' && (await bloqueado(env, u.id))) return fail(403, 'Tu cuenta no puede publicar');
       if (m === 'DELETE') { await DB.prepare('DELETE FROM items WHERE id=?').bind(id).run(); if (env.FILES) ctx.waitUntil(borrarArchivo(env, id)); return json(200, { ok: true }); }
       const b = await leerJson(req); if (!b) return fail(413, 'Datos inválidos o demasiado grandes');
       const c = limpiar(b); if (c.e) return fail(400, c.e);
@@ -262,9 +266,24 @@ async function admin(req, env, p, m) {
   if (!esAdmin(req, env)) return fail(401, 'Clave de administrador incorrecta');
   const DB = env.DB;
   if (p === '/admin/api/items' && m === 'GET') {
-    const { results } = await DB.prepare('SELECT i.id,i.name,i.kind,i.category,i.author_name,i.reviewed,i.hidden,i.downloads,i.rating_sum,i.rating_n,i.ad_cost,i.created,i.file_size,(SELECT COUNT(*) FROM reports r WHERE r.item_id=i.id) AS reports FROM items i ORDER BY reports DESC, reviewed ASC, created DESC LIMIT 300').all();
+    const { results } = await DB.prepare('SELECT i.id,i.user_id,i.name,i.kind,i.category,i.author_name,i.reviewed,i.hidden,i.downloads,i.rating_sum,i.rating_n,i.ad_cost,i.created,i.file_size,(SELECT COUNT(*) FROM reports r WHERE r.item_id=i.id) AS reports FROM items i ORDER BY reports DESC, reviewed ASC, created DESC LIMIT 300').all();
     const t = await DB.prepare('SELECT COUNT(*) AS items, COALESCE(SUM(downloads),0) AS descargas FROM items').first();
     return json(200, { totales: t, items: results.map((r) => ({ ...r, rating_avg: prom(r) })) });
+  }
+  if (p === '/admin/api/pendientes' && m === 'GET') { // para tu IA vigilante: todo lo "sin revisar" con su código
+    const { results } = await DB.prepare('SELECT * FROM items WHERE reviewed=0 ORDER BY created DESC LIMIT 100').all();
+    return json(200, results.map((r) => ({ ...full(r, ''), user_id: r.user_id, hidden: r.hidden === 1 })));
+  }
+  if (p === '/admin/api/bloqueados' && m === 'GET') { const { results } = await DB.prepare('SELECT * FROM bans ORDER BY created DESC').all(); return json(200, results); }
+  if (p === '/admin/api/bloquear' && m === 'POST') {
+    const b = (await leerJson(req)) || {}, uid = txt(b.user_id, 80);
+    if (!uid) return fail(400, 'Falta el usuario');
+    if (b.quitar) await DB.prepare('DELETE FROM bans WHERE user_id=?').bind(uid).run();
+    else {
+      await DB.prepare('INSERT OR REPLACE INTO bans(user_id,reason,created) VALUES(?,?,?)').bind(uid, txt(b.reason, 300), Date.now()).run();
+      await DB.prepare('UPDATE items SET hidden=1 WHERE user_id=?').bind(uid).run(); // se esconde todo lo que publicó
+    }
+    return json(200, { ok: true });
   }
   let x;
   if ((x = /^\/admin\/api\/items\/([\w-]+)$/.exec(p)) && m === 'POST') {
@@ -296,9 +315,10 @@ async function load(){var r=await fetch('/admin/api/items',{headers:H()});if(!r.
 var d=await r.json();document.getElementById('l').style.display='none';
 var h='<div class=n><div><b>'+d.totales.items+'</b><div class=t>conectores</div></div><div><b>'+d.totales.descargas+'</b><div class=t>descargas</div></div></div>';
 d.items.forEach(function(i){h+='<div class=c><b>'+esc(i.name)+'</b> <span class=t>'+esc(i.kind)+' · '+esc(i.category||'sin categoría')+' · por '+esc(i.author_name)+'</span><div class=t>'+i.downloads+' descargas · '+i.rating_avg+' ★ ('+i.rating_n+') · '+i.reports+' reportes · '+(i.reviewed?'<b class=o>Revisado</b>':'<b class=w>Sin revisar</b>')+(i.hidden?' · <b class=x>Oculto</b>':'')+'</div><div class=r>'+
-'<button onclick="act(\\''+i.id+'\\',{reviewed:'+(i.reviewed?0:1)+'})">'+(i.reviewed?'Quitar revisado':'Marcar revisado')+'</button><button onclick="act(\\''+i.id+'\\',{hidden:'+(i.hidden?0:1)+'})">'+(i.hidden?'Mostrar':'Ocultar')+'</button><button onclick="ver(\\''+i.id+'\\')">Ver</button><button onclick="del(\\''+i.id+'\\')">Eliminar</button></div><pre class=t id=v'+i.id+' style="white-space:pre-wrap;word-break:break-all"></pre></div>'});
+'<button onclick="act(\\''+i.id+'\\',{reviewed:'+(i.reviewed?0:1)+'})">'+(i.reviewed?'Quitar revisado':'Marcar revisado')+'</button><button onclick="act(\\''+i.id+'\\',{hidden:'+(i.hidden?0:1)+'})">'+(i.hidden?'Mostrar':'Ocultar')+'</button><button onclick="ver(\\''+i.id+'\\')">Ver</button><button onclick="ban(\\''+i.user_id+'\\')">Bloquear autor</button><button onclick="del(\\''+i.id+'\\')">Eliminar</button></div><pre class=t id=v'+i.id+' style="white-space:pre-wrap;word-break:break-all"></pre></div>'});
 document.getElementById('a').innerHTML=h}
 async function act(id,b){await fetch('/admin/api/items/'+id,{method:'POST',headers:H(),body:JSON.stringify(b)});load()}
+async function ban(u){var m=prompt('Motivo para bloquear a este autor (se esconde todo lo suyo):');if(m===null)return;await fetch('/admin/api/bloquear',{method:'POST',headers:H(),body:JSON.stringify({user_id:u,reason:m})});load()}
 async function del(id){if(confirm('¿Eliminar para siempre?')){await act(id,{delete:1})}}
 async function ver(id){var r=await fetch('/admin/api/items/'+id+'/ver',{headers:H()}),d=await r.json(),i=d.item;document.getElementById('v'+id).textContent=(i.description||'')+'\\n\\n'+(i.html?i.html.slice(0,3000):(i.endpoint_url||''))+'\\n\\nReportes: '+d.reportes.map(function(x){return x.reason||'(sin motivo)'}).join(' | ')}
 try{var s=sessionStorage.getItem('ck');if(s){K=s;load()}}catch(e){}
