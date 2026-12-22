@@ -5,6 +5,7 @@ use_default_settings: true
 general:
   instance_name: "mi-buscador"
   enable_metrics: false
+  contact_url: "https://github.com/smalleyestivin-source/mi-servidor"   # los motores de Wikipedia, Wikidata y mapas lo exigen para arrancar
 
 search:
   safe_search: 2          # búsqueda segura estricta (tu público incluye menores)
