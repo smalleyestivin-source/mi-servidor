@@ -26,6 +26,10 @@
         x.onclick = cerrar;
         barra.appendChild(x);
         barra.appendChild(el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', titulo || url));
+        var fl = el('button', 'border:0;border-radius:10px;padding:8px 12px;background:#1f2a4d;color:#fff;font-size:14px;cursor:pointer', '⧉ Flotante');
+        fl.setAttribute('aria-label', 'Dejar la página flotando');
+        fl.onclick = function () { if (window.MiFlotante && window.MiFlotante.abrir({ tipo: 'web', url: url, titulo: titulo })) cerrar(); };
+        barra.appendChild(fl);
         var f = el('iframe', 'flex:1;border:0;width:100%;background:#fff');
         f.src = base() + '/navegador?u=' + encodeURIComponent(url);
         f.title = 'Vista completa';
@@ -93,11 +97,13 @@
     }, 250);
     window.MiVista.sirveVista = sirveVista;
 
-    // Carga el módulo opcional de tamaño de la vista previa (si el servidor no responde, no pasa nada).
-    try {
-        var sp = document.createElement('script');
-        sp.src = base() + '/ds-preview.js';
-        sp.defer = true;
-        document.head.appendChild(sp);
-    } catch (e) { /* sin módulo de tamaño */ }
+    // Carga los módulos opcionales (tamaño de la vista previa y ventanas flotantes). Si el servidor no responde, no pasa nada.
+    ['/ds-preview.js', '/ds-flotante.js'].forEach(function (ruta) {
+        try {
+            var sp = document.createElement('script');
+            sp.src = base() + ruta;
+            sp.defer = true;
+            document.head.appendChild(sp);
+        } catch (e) { /* sin módulo */ }
+    });
 })();
