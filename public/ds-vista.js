@@ -1,16 +1,30 @@
-/* Visor de "Vista completa" para CodeIDE: abre un sitio con su diseño real usando /navegador de este mismo servidor.
-   Uso: MiVista.abrir(url, titulo)  ·  Cerrar: botón ✕, tecla Esc o MiVista.cerrar() */
+/* "Vista completa" para CodeIDE: abre un sitio con su diseño real usando /navegador de este mismo servidor.
+   Es un modo más del navegador interno (junto a Móvil, Escritorio y Lectura): cada modo hace lo suyo, ninguno reemplaza a otro.
+   API: MiVista.abrir(url, titulo) · MiVista.cerrar() · MiVista.sirveVista(url) */
 (function () {
     'use strict';
     function base() { return (window.MI_SERVIDOR_BASE || 'https://mi-servidor-v2.onrender.com').replace(/\/+$/, ''); }
+    function $(id) { return document.getElementById(id); }
     function el(tag, css, texto) {
         var e = document.createElement(tag);
         if (css) e.style.cssText = css;
         if (texto != null) e.textContent = texto;
         return e;
     }
+
+    // ── Sitios que son aplicaciones (no páginas) o archivos directos: la Vista completa no sirve para ellos ──
+    var NO_VISTA = /(^|\.)(youtube\.com|youtu\.be|play\.google\.com|vimeo\.com|dailymotion\.com|tiktok\.com|instagram\.com|facebook\.com|x\.com|twitter\.com|spotify\.com|netflix\.com)$/i;
+    var ARCHIVO = /\.(mp4|webm|mp3|wav|ogg|pdf|zip|apk|png|jpe?g|gif|webp|svg)(\?|#|$)/i;
+    function sirveVista(url) {
+        try {
+            var u = new URL(String(url));
+            return /^https?:$/.test(u.protocol) && !NO_VISTA.test(u.hostname) && !ARCHIVO.test(u.pathname + u.search);
+        } catch (e) { return false; }
+    }
+
+    // ── Pantalla de la vista completa ──
     function cerrar() {
-        var o = document.getElementById('ds-vista');
+        var o = $('ds-vista');
         if (o) o.remove();
         document.removeEventListener('keydown', onTecla);
     }
@@ -35,7 +49,7 @@
         f.title = 'Vista completa';
         o.appendChild(barra);
         o.appendChild(f);
-        if (!document.getElementById('ds-vista-css')) {
+        if (!$('ds-vista-css')) {
             var st = el('style');
             st.id = 'ds-vista-css';
             st.textContent = '@keyframes dsVistaIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}';
@@ -45,46 +59,87 @@
         document.addEventListener('keydown', onTecla);
         return true;
     }
-    window.MiVista = { abrir: abrir, cerrar: cerrar };
+    window.MiVista = { abrir: abrir, cerrar: cerrar, sirveVista: sirveVista };
 
-    // Sitios que son aplicaciones (no páginas) o archivos directos: se abren como siempre, no con la Vista completa.
-    var NO_VISTA = /(^|\.)(youtube\.com|youtu\.be|play\.google\.com|vimeo\.com|dailymotion\.com|tiktok\.com|instagram\.com|facebook\.com|x\.com|twitter\.com|spotify\.com|netflix\.com)$/i;
-    var ARCHIVO = /\.(mp4|webm|mp3|wav|ogg|pdf|zip|apk|png|jpe?g|gif|webp|svg)(\?|#|$)/i;
-    function sirveVista(url) {
-        try {
-            var u = new URL(String(url));
-            return /^https?:$/.test(u.protocol) && !NO_VISTA.test(u.hostname) && !ARCHIVO.test(u.pathname + u.search);
-        } catch (e) { return false; }
+    // ── Modos del navegador interno: la selección de modo queda escondida tras una flechita y se añade el modo "Diseño" ──
+    // "Diseño" = vista completa. No toca a los otros modos: Lectura sigue siendo solo lectura.
+    var CLAVE_DISENO = 'ds_modo_diseno';
+    var VM = { diseno: false };
+    try { VM.diseno = localStorage.getItem(CLAVE_DISENO) === '1'; } catch (e) { /* sin almacenamiento */ }
+    function guardarDiseno() { try { localStorage.setItem(CLAVE_DISENO, VM.diseno ? '1' : '0'); } catch (e) { /* nada */ } }
+    function esAdulto(u) { try { return typeof window.dsEsAdulto === 'function' && window.dsEsAdulto(u); } catch (e) { return true; } }
+    function urlActual() {
+        var i = $('devhub-bw-urlinput'), v = i && i.value ? String(i.value).trim() : '';
+        return /^https?:\/\//i.test(v) ? v : '';
     }
+    function montarModos() {
+        var bar = $('devhub-bw-bar');
+        var seg = bar && bar.querySelector('.dh-seg');
+        if (!bar || !seg) return false;
+        if (seg.__vm) return true;
+        var ref = seg.querySelector('button');
+        if (!ref) return false;
+        seg.__vm = 1;
 
-    // Engancha dsAbrir de la app (si es una función global): los resultados web se abren con su diseño completo.
-    // Si algo no está disponible (p. ej. dsEsAdulto) NO se intercepta: se usa el comportamiento de siempre.
-    function enganchar() {
-        var orig = window.dsAbrir;
-        if (typeof orig !== 'function') return false;
-        if (orig.__vista) return true;
-        var nuevo = function (url, titulo) {
-            try {
-                if (url && !window.__dsSinVista && typeof window.dsEsAdulto === 'function' && !window.dsEsAdulto(url) && sirveVista(url) && abrir(url, titulo)) return;
-            } catch (e) { /* si algo falla, sigue el camino original */ }
-            return orig.apply(this, arguments);
-        };
-        nuevo.__vista = true;
-        window.dsAbrir = nuevo;
+        // botón "Diseño" (independiente del manejo de modos de la app)
+        var bd = document.createElement('button');
+        bd.type = 'button'; bd.className = ref.className; bd.setAttribute('data-m', 'diseno'); bd.textContent = 'Diseño';
+        seg.appendChild(bd);
+
+        // flechita que muestra/oculta los modos
+        var tog = el('button', 'border:0;background:transparent;color:inherit;min-height:34px;padding:0 10px;border-radius:10px;font:600 12px system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:4px;flex:none');
+        tog.type = 'button'; tog.title = 'Modos de visualización'; tog.setAttribute('aria-label', 'Modos de visualización');
+        var lab = el('span', '', 'Modo'), fl = el('span', 'font-size:10px;transition:transform .15s', '⌄');
+        tog.appendChild(lab); tog.appendChild(fl);
+        bar.insertBefore(tog, bar.firstChild);
+        seg.style.display = 'none';
+
+        function activo() {
+            if (VM.diseno) return 'Diseño';
+            var on = seg.querySelector('button.on');
+            return on && on !== bd ? on.textContent.trim() : 'Modo';
+        }
+        function pintar() {
+            [].forEach.call(seg.querySelectorAll('button'), function (b) {
+                if (b === bd) b.classList[VM.diseno ? 'add' : 'remove']('on');
+                else if (VM.diseno) b.classList.remove('on');
+            });
+            lab.textContent = activo();
+        }
+        function plegar(v) {
+            seg.style.display = v ? 'none' : '';
+            fl.style.transform = v ? '' : 'rotate(180deg)';
+        }
+        tog.onclick = function () { plegar(seg.style.display !== 'none'); };
+
+        // elegir "Diseño"
+        seg.addEventListener('click', function (ev) {
+            var b = ev.target.closest && ev.target.closest('button');
+            if (!b) return;
+            if (b === bd) {
+                ev.stopPropagation();
+                VM.diseno = true; guardarDiseno(); pintar(); plegar(true);
+                var u = urlActual();
+                if (u && !esAdulto(u) && sirveVista(u)) abrir(u, u);
+            } else {
+                if (VM.diseno) { VM.diseno = false; guardarDiseno(); }
+                setTimeout(function () { pintar(); plegar(true); }, 60);   // la app pinta el modo elegido; después se actualiza la etiqueta
+            }
+        }, true);
+        pintar();
+        setTimeout(pintar, 400);
         return true;
     }
-
-    // El navegador interno (DevHub) tiene modos Móvil / Escritorio / Lectura. Cuando está en modo Lectura,
-    // su gancho window.cideDhHook devuelve true: en ese caso mostramos la Vista completa en lugar del texto plano.
-    function enganchar2() {
+    // Cuando el modo es "Diseño", cada página que se carga en el navegador interno se muestra con su diseño completo
+    function enganchaModo() {
         var orig = window.cideDhHook;
         if (typeof orig !== 'function') return false;
         if (orig.__vista) return true;
         var nuevo = function (url) {
             var r = orig.apply(this, arguments);
             try {
-                if (r === true && url && !window.__dsSinVista && typeof window.dsEsAdulto === 'function' && !window.dsEsAdulto(url) && sirveVista(url)) abrir(url, url);
-            } catch (e) { /* sigue con el modo Lectura de siempre */ }
+                if (VM.diseno && url && !esAdulto(url) && sirveVista(url) && abrir(url, url)) return true;   // true: el navegador no carga la página por su cuenta
+            } catch (e) { /* sigue con el modo de siempre */ }
             return r;
         };
         nuevo.__vista = true;
@@ -92,12 +147,18 @@
         return true;
     }
     var intentos = 0, reloj = setInterval(function () {
-        var a = enganchar(), b = enganchar2();
-        if ((a && b) || ++intentos > 120) clearInterval(reloj);   // reintenta 30 s: la app puede cargar después
+        try { var a = montarModos(), b = enganchaModo(); if ((a && b) || ++intentos > 120) clearInterval(reloj); } catch (e) { clearInterval(reloj); }
     }, 250);
-    window.MiVista.sirveVista = sirveVista;
 
-    // Carga los módulos opcionales (tamaño de la vista previa y ventanas flotantes). Si el servidor no responde, no pasa nada.
+    // ── Mantiene despierto el buscador gratis mientras la app está abierta (si no, la primera búsqueda tarda y cae a Wikipedia) ──
+    function despertarBuscador() {
+        if (document.visibilityState === 'hidden') return;
+        try { fetch((window.MI_BUSCADOR_URL || 'https://mi-buscador.onrender.com') + '/healthz', { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) { /* nada */ }
+    }
+    despertarBuscador();
+    setInterval(despertarBuscador, 9 * 60 * 1000);
+
+    // ── Módulos opcionales (tamaño de la vista previa y ventanas flotantes). Si el servidor no responde, no pasa nada ──
     ['/ds-preview.js', '/ds-flotante.js'].forEach(function (ruta) {
         try {
             var sp = document.createElement('script');
