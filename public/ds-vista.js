@@ -92,4 +92,12 @@
         if ((a && b) || ++intentos > 120) clearInterval(reloj);   // reintenta 30 s: la app puede cargar después
     }, 250);
     window.MiVista.sirveVista = sirveVista;
+
+    // Carga el módulo opcional de tamaño de la vista previa (si el servidor no responde, no pasa nada).
+    try {
+        var sp = document.createElement('script');
+        sp.src = base() + '/ds-preview.js';
+        sp.defer = true;
+        document.head.appendChild(sp);
+    } catch (e) { /* sin módulo de tamaño */ }
 })();
