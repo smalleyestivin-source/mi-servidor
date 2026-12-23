@@ -1,0 +1,31 @@
+'use strict';
+// Valida el escáner de compatibilidad con paquetes sintéticos de comportamiento conocido.
+const S = require('./codeide-compat-scan.js'); const H = require('./codeide-web-host.js');
+let ok = 0, bad = 0; const t = (c, n, x) => { if (c) ok++; else { bad++; console.log('  ✖ ' + n + (x ? ' → ' + x : '')); } };
+const enc = new TextEncoder();
+const mk = (manifest, js) => { const f = { 'package.json': enc.encode(JSON.stringify({ publisher: 'x', version: '1.0.0', engines: { vscode: '^1.80.0' }, ...manifest })) }; for (const [k, v] of Object.entries(js || {})) f[k] = enc.encode(v); return H.readPackage(f); };
+(async () => {
+  const mods = await S.probeNodeModules(); const facts = S.apiFacts();
+  t(mods.path === 'ok' && mods.events === 'ok', 'la sonda ve path y events como disponibles');
+  t(mods.child_process === 'blocked' && mods.net === 'blocked', 'la sonda ve child_process y net como bloqueados');
+  t(mods.crypto === 'ok' && mods.stream === 'ok' && mods.zlib === 'ok' && mods.readline === 'ok' && mods.querystring === 'ok' && mods.string_decoder === 'ok', 'la sonda ve crypto, stream, zlib, readline, querystring y string_decoder como disponibles (shims)');
+  const decl = S.scanPackage(mk({ name: 'tema', contributes: { themes: [{ label: 'T', uiTheme: 'vs-dark', path: './t.json' }] } }, {}), facts, mods);
+  t(decl.verdict === 'viable' && decl.entry === 'declarativa' && decl.score === 100, 'un tema puro es viable al 100%', JSON.stringify(decl));
+  const simple = S.scanPackage(mk({ name: 'simple', main: './e.js' }, { 'e.js': 'const vscode=require("vscode");const path=require("path");exports.activate=c=>{vscode.window.showInformationMessage(path.join("a","b"));vscode.commands.registerCommand("x",()=>{})}' }), facts, mods);
+  t(simple.verdict === 'viable', 'una extensión simple con path + window + commands es viable', JSON.stringify(simple.reasons));
+  const lsp = S.scanPackage(mk({ name: 'lsp', main: './e.js' }, { 'e.js': 'const cp=require("child_process");const net=require("net");const crypto=require("crypto");const vscode=require("vscode");exports.activate=()=>{cp.spawn("srv");vscode.workspace.fs}' }), facts, mods);
+  t(lsp.verdict === 'bloqueada' && lsp.counts.bloqueados === 2, 'una extensión que usa child_process/net NO es viable (2 bloqueados; crypto ya no cuenta)', JSON.stringify(lsp.counts));
+  t(lsp.reasons.some((r) => /child_process/.test(r)), 'el informe nombra child_process');
+  const fake = S.scanPackage(mk({ name: 'fake', main: './e.js' }, { 'e.js': 'const vscode=require("vscode");vscode.window.showInformationMessage(1);vscode.workspace.fs;vscode.window.funcionQueNoExiste();vscode.workspace.otraInventada' }), facts, mods);
+  t(fake.counts.apiFaltante === 2 && fake.reasons.some((r) => /NO implementada/.test(r)), 'detecta API vscode inexistente (2 faltantes)', JSON.stringify(fake.counts));
+  const ext = S.scanPackage(mk({ name: 'ext', main: './e.js' }, { 'e.js': 'const lc=require("vscode-languageclient/node");exports.activate=()=>{}' }), facts, mods);
+  t(ext.reasons.some((r) => /no empaquetadas/.test(r)), 'detecta dependencias no empaquetadas (vscode-languageclient)');
+  const bundled = S.scanPackage(mk({ name: 'b', main: './e.js' }, { 'e.js': 'const lc=require("vscode-languageclient/node");', 'node_modules/vscode-languageclient/index.js': '' }), facts, mods);
+  t(!bundled.reasons.some((r) => /no empaquetadas/.test(r)), 'no marca como faltante lo que sí viene dentro del paquete');
+  const envs = S.scanPackage(mk({ name: 'envs', main: './e.js' }, { 'e.js': 'const vscode=require("vscode");const a=process.env.NODE_DEBUG;const b=process.env.windir;vscode.env.appName;const s=\'t(e){return {src:\\"x\\" from \"none\"}}\';' }), facts, mods);
+  t(envs.counts.apiFaltante === 0, 'process.env.X no se confunde con vscode.env', JSON.stringify(envs.reasons));
+  t(!envs.reasons.some((r) => /none/.test(r)), 'una cadena suelta no cuenta como dependencia faltante');
+  const dual = S.scanPackage(mk({ name: 'dual', main: './m.js', browser: './b.js' }, { 'm.js': 'require("child_process");require("vscode").window.showInformationMessage("x")', 'b.js': 'require("vscode").window.showInformationMessage("x")' }), facts, mods);
+  t(dual.entries.length === 2 && dual.bestEntry === 'browser' && dual.verdict === 'viable', 'con main y browser, elige la entrada web viable', JSON.stringify(dual.entries.map((e) => [e.kind, e.score])));
+  console.log(`\n${ok}/${ok + bad} pruebas correctas`); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.log('✖ error', e && e.stack || e); process.exit(1); });

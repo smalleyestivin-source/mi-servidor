@@ -1,0 +1,16 @@
+{
+  "name": "companero",
+  "displayName": "CodeIDE Compañero",
+  "description": "Un personaje que camina, trepa por las paredes del panel, reacciona a tus toques y cambia de ropa.",
+  "publisher": "codeide",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.80.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:companero.mostrar"],
+  "contributes": {
+    "commands": [
+      { "command": "companero.mostrar", "title": "Compañero: mostrar" },
+      { "command": "companero.cambiarRopa", "title": "Compañero: cambiar de ropa" }
+    ]
+  }
+}

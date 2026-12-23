@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>CodeIDE · Plugins en el dispositivo</title>
+<style>
+:root{--bg:#f6f7fb;--c:#fff;--t:#1b1f2a;--m:#667;--a:#6d4fd1;--b:#dde;--ok:#177a45;--no:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#12141b;--c:#1c1f2a;--t:#e8eaf2;--m:#9aa0b4;--a:#9b84ff;--b:#2c3040;--ok:#5fd18f;--no:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;padding:calc(12px + env(safe-area-inset-top)) 12px calc(20px + env(safe-area-inset-bottom));background:var(--bg);color:var(--t);font:15px/1.4 system-ui,sans-serif;max-width:640px;margin-inline:auto}
+h1{font-size:19px;margin:0 0 2px}h2{font-size:14px;margin:0 0 8px;color:var(--m)}p,small{color:var(--m);font-size:13px;margin:0 0 8px}.k{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:12px;margin:10px 0}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--a);background:var(--a);color:#fff;font-size:14px;margin:3px 3px 3px 0}button.s{background:none;color:var(--a)}button.r{border-color:var(--no);background:none;color:var(--no)}button:disabled{opacity:.4}
+input[type=text]{width:100%;min-height:44px;padding:8px;border-radius:8px;border:1px solid var(--b);background:var(--bg);color:var(--t);margin-bottom:6px}
+#box{height:300px;border:1px solid var(--b);border-radius:10px;overflow:hidden;position:relative;background:#e7f1ff}#box:empty::before{content:'El panel del plugin aparecerá aquí';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#667;font-size:13px}
+.pl{border-top:1px solid var(--b);padding:8px 0}.pl:first-child{border-top:0}.est{font-weight:600}.running{color:var(--ok)}.crashed{color:var(--no)}
+#log{list-style:none;margin:0;padding:0;font:12px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto}#log li{border-bottom:1px solid var(--b);padding:2px 0;word-break:break-word}
+.res td{padding:2px 8px 2px 0;font-size:13px}.good{color:var(--ok)}.badr{color:var(--no)}
+</style></head><body>
+<h1>🧩 Plugins en el dispositivo</h1>
+<p id="dev">Midiendo pantalla…</p>
+<div class="k"><h2>1 · Instalar</h2>
+ <button id="inst">Instalar el Compañero (ejemplo)</button><button id="instp" class="s">Instalar la Sonda de aislamiento</button>
+ <p style="margin-top:8px">O elige un archivo <b>.vsix</b> / <b>.zip</b>:</p><input type="file" id="arch" accept=".vsix,.zip">
+ <input type="text" id="ovsx" value="shiroenguyen.anime-companion-vscode"><button id="bajar" class="s">Bajar de Open VSX</button><small>(si dice “Failed to fetch”, el sitio no permite la descarga directa desde aquí: baja el archivo y elígelo arriba)</small></div>
+<div class="k"><h2>2 · Instalados en este dispositivo</h2><div id="lista"><small>Nada todavía.</small></div></div>
+<div class="k"><h2>3 · Panel</h2><div id="box"></div></div>
+<div class="k"><h2>4 · Resultado de la sonda</h2><div id="sonda"><small>Instala la Sonda, iníciala y toca “Probar aislamiento”. Muestra qué puede y qué NO puede hacer un plugin dentro de su jaula.</small></div></div>
+<div class="k"><h2>Registro</h2><ul id="log"></ul></div>
+<!--DATOS-->
+<script>
+const $=(s)=>document.querySelector(s);const log=(t,c)=>{const l=document.createElement('li');l.textContent=new Date().toLocaleTimeString()+'  '+t;if(c)l.className=c;$('#log').prepend(l)};
+addEventListener('error',(e)=>log('✖ '+e.message,'badr'));addEventListener('unhandledrejection',(e)=>log('✖ '+(e.reason&&e.reason.message||e.reason),'badr'));
+const bytes=(id)=>Uint8Array.from(atob($('#'+id).textContent.trim()),(c)=>c.charCodeAt(0));const text=(id)=>new TextDecoder().decode(bytes(id));
+const run=(id)=>{const s=document.createElement('script');s.textContent=text(id);document.head.appendChild(s)};run('b-host');run('b-dev');
+const W=CodeIDEWebHost,D=CodeIDEDeviceAdapter;let host;
+const store=W.createIndexedDbStore(indexedDB,'codeide-demo-plugins');
+const ui=Object.assign(W.createBrowserUi({container:$('#box'),getHost:()=>host,onLog:(l)=>log(`[${l.pluginId}] ${l.message}`),onMessage:async(m)=>{log(`💬 ${m.message}`);if(m.items&&m.items.length)return m.items[0]}}),{
+ onCrash:(c)=>{log(`✖ ${c.pluginId}: ${c.reason}`,'badr');refresh()},onStarted:()=>refresh()});
+host=W.createWebHost({sources:{base:text('b-base'),glue:text('b-glue')},spawn:W.createBrowserJail(document,window),store,ui,
+ device:{adaptWebviewHtml:D.adaptWebviewHtml,profile:()=>D.classifyDevice(D.browserMetrics())},askPermission:async(q)=>confirm(`El plugin ${q.pluginId} pide permiso: ${q.permission}. ¿Permitir?`)});
+host.startWatchdog(2000);
+const att=D.attachBrowser({onChange:(p)=>{$('#dev').textContent=`${p.formFactor} · ${p.widthClass} · ${p.width}×${p.height} dp · ${p.orientation} · toques ≥ ${p.minTouchTarget}dp · navegación: ${p.navigation}`}});
+async function instalar(b,nombre){try{const r=await host.install(b,{replace:true});log(`✔ Instalado ${r.id} v${r.version}${r.skippedLargeFiles.length?' ('+r.skippedLargeFiles.length+' archivo(s) grandes omitidos)':''}${r.sha256?' · sha256 '+r.sha256.slice(0,12):''}`,'good');if(navigator.storage&&navigator.storage.persist){navigator.storage.persist().then((x)=>log('Almacenamiento persistente: '+(x?'concedido':'NO concedido (el sistema podría borrarlo)')))}refresh()}catch(e){log('✖ '+(nombre||'instalación')+': '+e.message,'badr')}}
+$('#inst').onclick=()=>instalar(bytes('b-vsix'),'Compañero');$('#instp').onclick=()=>instalar(bytes('b-probe'),'Sonda');
+$('#arch').onchange=async(e)=>{const f=e.target.files[0];if(f)instalar(new Uint8Array(await f.arrayBuffer()),f.name)};
+$('#bajar').onclick=async()=>{const t=$('#ovsx').value.trim(),i=t.indexOf('.');try{log('Consultando Open VSX…');const info=await(await fetch(`https://open-vsx.org/api/${t.slice(0,i)}/${t.slice(i+1)}`)).json();if(!info.files)throw Error('No encontrado');log(`Bajando ${info.name} ${info.version}…`);await instalar(new Uint8Array(await(await fetch(info.files.download)).arrayBuffer()),t)}catch(e){log('✖ '+e.message+' (si dice “Failed to fetch”, elige el archivo a mano)','badr')}};
+let seq=0;async function refresh(){const mine=++seq;const l=await host.list();const box=$('#lista');const frag=document.createElement('div');if(!l.length){if(mine===seq)box.innerHTML='<small>Nada todavía.</small>';return}
+ for(const p of l){const rec=await store.get(p.id);let cmds=[];try{cmds=(JSON.parse(new TextDecoder().decode(rec.files['package.json'])).contributes||{}).commands||[]}catch(_){}
+  const d=document.createElement('div');d.className='pl';const h=document.createElement('div');h.innerHTML='<b></b> <small></small> <span class="est"></span>';h.querySelector('b').textContent=p.displayName;h.querySelector('small').textContent=`v${p.version} · ${p.id}${p.sha256?' · '+p.sha256.slice(0,8):''}`;const st=h.querySelector('.est');st.textContent=p.state;st.className='est '+p.state;d.append(h);
+  const mk=(txt,cls,fn)=>{const b=document.createElement('button');b.textContent=txt;if(cls)b.className=cls;b.onclick=async()=>{try{await fn()}catch(e){log('✖ '+e.message,'badr')}refresh()};d.append(b);return b};
+  if(p.state!=='running'){mk('▶ Iniciar','',async()=>{log(`Iniciando ${p.id} en su jaula…`);await host.start(p.id);log(`✔ ${p.id} en ejecución`,'good')})}else{mk('■ Detener','s',()=>host.stop(p.id));for(const c of cmds)mk(c.title||c.command,'s',async()=>{const r=await host.run(p.id,c.command);if(c.command==='sonda.probar')sonda(r);else if(r!==undefined)log(`→ ${JSON.stringify(r)}`)})}
+  mk('Quitar','r',async()=>{if(confirm('¿Quitar '+p.displayName+'?'))await host.uninstall(p.id)});frag.append(d)}
+ if(mine===seq)box.replaceChildren(...frag.childNodes)}
+function sonda(r){const ok=(v)=>/^(bloqueado|no existe|no accesibles|no \(retirado\)|ba7816bf\/function\/function)/.test(v);const rows=Object.entries(r).map(([k,v])=>`<tr><td>${k}</td><td class="${ok(v)?'good':'badr'}">${ok(v)?'✔':'✖'} ${v}</td></tr>`).join('');const all=Object.values(r).every(ok);$('#sonda').innerHTML=`<table class="res">${rows}</table><p class="${all?'good':'badr'}"><b>${all?'✔ Aislamiento verificado en este dispositivo: la jaula no tiene red, ni acceso a la página, ni a tus datos.':'✖ ATENCIÓN: algo escapó de la jaula. No uses plugins de terceros en este dispositivo y avísame.'}</b></p>`;log(all?'✔ Sonda: aislamiento OK':'✖ Sonda: la jaula tiene fugas',all?'good':'badr')}
+refresh();log('Listo. Instala el Compañero y toca ▶ Iniciar.');
+</script></body></html>
