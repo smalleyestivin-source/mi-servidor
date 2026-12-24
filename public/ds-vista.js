@@ -62,7 +62,7 @@
     window.MiVista = { abrir: abrir, cerrar: cerrar, sirveVista: sirveVista };
 
     // ── Modos del navegador interno: la selección de modo queda escondida tras una flechita y se añade el modo "Diseño" ──
-    // "Diseño" = vista completa. No toca a los otros modos: Lectura sigue siendo solo lectura.
+    // "Diseño" = vista completa. No toca a los otros modos (Lectura fue eliminado).
     var CLAVE_DISENO = 'ds_modo_diseno';
     var VM = { diseno: false };
     try { VM.diseno = localStorage.getItem(CLAVE_DISENO) === '1'; } catch (e) { /* sin almacenamiento */ }
@@ -80,6 +80,16 @@
         var ref = seg.querySelector('button');
         if (!ref) return false;
         seg.__vm = 1;
+
+        // El modo "Lectura" ya no existe: se quita el botón y, si era el activo, se pasa a Móvil
+        var lec = seg.querySelector('button[data-m="lectura"]');
+        if (lec) {
+            var estabaOn = lec.classList.contains('on');
+            lec.remove();
+            if (ref === lec) ref = seg.querySelector('button') || ref;
+            if (estabaOn) { var mv = seg.querySelector('button[data-m="movil"]'); if (mv) mv.click(); }
+        }
+        try { if (localStorage.getItem('cide_dh_mode') === 'lectura') localStorage.setItem('cide_dh_mode', 'movil'); } catch (e) { /* nada */ }
 
         // botón "Diseño" (independiente del manejo de modos de la app)
         var bd = document.createElement('button');
