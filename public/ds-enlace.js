@@ -40,8 +40,9 @@
         return false;
     }
 
-    // Buscador del centro: la app llama a esto antes de buscar. true = ya se abrió como sitio
-    function interceptar(q) { q = String(q || '').trim(); return esEnlace(q) && abrir(q); }
+    // Buscador del centro
+    // Desactivado: el buscador del centro es solo búsqueda normal (el gancho queda por compatibilidad)
+    function interceptar() { return false; }
 
     // Barra de arriba: un enlace abre el sitio directo; el texto normal sigue buscando como siempre
     document.addEventListener('keydown', function (e) {
@@ -49,6 +50,13 @@
         var v = String(e.target.value || '').trim();
         if (esEnlace(v) && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
     }, true);
+
+    // Rótulo de la barra de arriba: es el buscador de enlaces
+    var intentos = 0, t = setInterval(function () {
+        var i = document.getElementById('devhub-bw-urlinput');
+        if (i) { i.placeholder = 'Enlace o sitio (youtube.com, roblox.com…)'; clearInterval(t); }
+        else if (++intentos > 120) clearInterval(t);
+    }, 500);
 
     window.MiEnlace = { interceptar: interceptar, esEnlace: esEnlace, normalizar: normalizar, abrir: abrir };
 })();
