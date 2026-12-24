@@ -40,15 +40,15 @@
         return false;
     }
 
-    // Barra de ARRIBA = solo enlaces. Todo lo que se escribe ahí se abre como sitio; el buscador del centro sigue buscando normal.
+    // Buscador del centro: la app llama a esto antes de buscar. true = ya se abrió como sitio
+    function interceptar(q) { q = String(q || '').trim(); return esEnlace(q) && abrir(q); }
+
+    // Barra de arriba: un enlace abre el sitio directo; el texto normal sigue buscando como siempre
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter' || !e.target || e.target.id !== 'devhub-bw-urlinput') return;
         var v = String(e.target.value || '').trim();
-        if (!v) return;
-        e.stopImmediatePropagation();
-        e.preventDefault();
-        if (!esEnlace(v) || !abrir(v)) aviso('Aquí va un enlace (ej: youtube.com). Para buscar usa el buscador del centro.');
+        if (esEnlace(v) && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
     }, true);
 
-    window.MiEnlace = { esEnlace: esEnlace, normalizar: normalizar, abrir: abrir };
+    window.MiEnlace = { interceptar: interceptar, esEnlace: esEnlace, normalizar: normalizar, abrir: abrir };
 })();
