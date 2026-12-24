@@ -51,6 +51,25 @@
         if (esEnlace(v) && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
     }, true);
 
+    // Barra de la pantalla de resultados (la de "Buscar"): un enlace abre el sitio directo; el texto busca normal
+    function barraResultados() { return document.getElementById('devsearch-input2'); }
+    function enlaceDeBarra() {
+        var i = barraResultados(), v = i ? String(i.value || '').trim() : '';
+        return esEnlace(v) ? v : null;
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || !e.target || e.target.id !== 'devsearch-input2') return;
+        var v = enlaceDeBarra();
+        if (v && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+    document.addEventListener('click', function (e) {
+        var b = e.target && e.target.closest && e.target.closest('button');
+        var i = barraResultados();
+        if (!b || !i || !i.parentElement || !i.parentElement.contains(b) || !/^\s*buscar\s*$/i.test(b.textContent)) return;
+        var v = enlaceDeBarra();
+        if (v && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+
     // Rótulo de la barra de arriba: es el buscador de enlaces
     var intentos = 0, t = setInterval(function () {
         var i = document.getElementById('devhub-bw-urlinput');
