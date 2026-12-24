@@ -162,7 +162,7 @@
     ['/ds-preview.js', '/ds-flotante.js', '/ds-enlace.js'].forEach(function (ruta) {
         try {
             var sp = document.createElement('script');
-            sp.src = base() + ruta;
+            sp.src = base() + ruta + '?v=20261223';
             sp.defer = true;
             document.head.appendChild(sp);
         } catch (e) { /* sin módulo */ }
