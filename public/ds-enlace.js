@@ -40,16 +40,15 @@
         return false;
     }
 
-    // Buscador de la página de inicio: la app llama a esto antes de buscar. true = ya se abrió como enlace
-    function interceptar(q) { q = String(q || '').trim(); return esEnlace(q) && abrir(q); }
-
-    // Barra de dirección: cubre casos que la app no reconoce (puerto, localhost, IP)
-    var APP_RE = /^(https?:\/\/|[\w-]+(\.[\w-]+)+(\/.*)?$)/i;
+    // Barra de ARRIBA = solo enlaces. Todo lo que se escribe ahí se abre como sitio; el buscador del centro sigue buscando normal.
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter' || !e.target || e.target.id !== 'devhub-bw-urlinput') return;
         var v = String(e.target.value || '').trim();
-        if (esEnlace(v) && !APP_RE.test(v) && abrir(v)) { e.stopImmediatePropagation(); e.preventDefault(); }
+        if (!v) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (!esEnlace(v) || !abrir(v)) aviso('Aquí va un enlace (ej: youtube.com). Para buscar usa el buscador del centro.');
     }, true);
 
-    window.MiEnlace = { interceptar: interceptar, esEnlace: esEnlace, normalizar: normalizar, abrir: abrir };
+    window.MiEnlace = { esEnlace: esEnlace, normalizar: normalizar, abrir: abrir };
 })();
