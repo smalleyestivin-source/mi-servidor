@@ -159,7 +159,7 @@
     setInterval(despertarBuscador, 9 * 60 * 1000);
 
     // ── Módulos opcionales (tamaño de la vista previa y ventanas flotantes). Si el servidor no responde, no pasa nada ──
-    ['/ds-preview.js', '/ds-flotante.js'].forEach(function (ruta) {
+    ['/ds-preview.js', '/ds-flotante.js', '/ds-enlace.js'].forEach(function (ruta) {
         try {
             var sp = document.createElement('script');
             sp.src = base() + ruta;
