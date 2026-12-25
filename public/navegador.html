@@ -99,6 +99,9 @@ button{font:inherit;color:inherit}
 
 @media (min-width:521px){.solo-movil{display:none!important}}
 @media (max-width:520px){.solo-ancho{display:none}.barra{gap:2px;padding-left:6px;padding-right:6px}.ib{width:38px}}
+/* Dentro de la vista completa de la app (?u=…) no se muestra la barra propia: la app ya pone la suya */
+.embebido .barra{display:none}
+.fallo-ab{display:inline-block;padding:12px 18px;border-radius:12px;background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff;font-weight:700;text-decoration:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -221,15 +224,22 @@ button{font:inherit;color:inherit}
     return j;
   }
 
+  let embebido = false;
+  function pintarFallo(msg, texto) {
+    const u = /^https?:\/\//i.test(texto) ? texto : 'https://' + texto;
+    el.vista.classList.remove('visible'); el.panel.classList.add('visible');
+    el.panel.innerHTML = '<div class="inicio"><h1 style="font-size:22px">No se pudo abrir aquí</h1><p>' + esc(msg || 'El sitio no respondió.') + '</p>'
+      + '<a class="fallo-ab" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">Abrir en el navegador</a></div>';
+  }
   async function ir(texto) {
     texto = String(texto || '').trim(); if (!texto) return;
     el.campo.blur(); cargando(true);
     try {
       const j = await pedir('/api/navegar/abrir?url=' + encodeURIComponent(texto) + (escritorio ? '&escritorio=1' : ''));
       if (j.tipo === 'busqueda') return buscar(j.termino);
-      if (j.tipo === 'bloqueada') { cargando(false); return avisar(j.aviso || 'Página bloqueada'); }
+      if (j.tipo === 'bloqueada') { cargando(false); avisar(j.aviso || 'Página bloqueada'); return embebido ? pintarFallo(j.aviso || 'Página bloqueada', texto) : undefined; }
       empujar({ tipo: 'pagina', vista: j.vista_url, url: j.url_original, titulo: j.titulo, dominio: j.dominio });
-    } catch (e) { cargando(false); avisar(e.message); }
+    } catch (e) { cargando(false); avisar(e.message); if (embebido) pintarFallo(e.message, texto); }
   }
 
   async function buscar(q) {
@@ -293,8 +303,11 @@ button{font:inherit;color:inherit}
 
   // ?u=… abre una dirección o búsqueda al entrar (útil para enlazar desde tu app)
   const inicial = new URLSearchParams(location.search).get('u');
-  empujar({ tipo: 'inicio' });
-  if (inicial) ir(inicial);
+  if (inicial) {
+    embebido = true; document.body.classList.add('embebido');
+    el.panel.classList.add('visible'); el.panel.innerHTML = '<div class="inicio"><p style="margin:0">Cargando…</p></div>';
+    ir(inicial);
+  } else empujar({ tipo: 'inicio' });
 })();
 </script>
 </body>
