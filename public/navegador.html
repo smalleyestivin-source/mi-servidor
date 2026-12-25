@@ -99,8 +99,6 @@ button{font:inherit;color:inherit}
 
 @media (min-width:521px){.solo-movil{display:none!important}}
 @media (max-width:520px){.solo-ancho{display:none}.barra{gap:2px;padding-left:6px;padding-right:6px}.ib{width:38px}}
-/* Dentro de la vista completa de la app (?u=…) no se muestra la barra propia: la app ya pone la suya */
-.embebido .barra{display:none}
 .fallo-ab{display:inline-block;padding:12px 18px;border-radius:12px;background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff;font-weight:700;text-decoration:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -191,6 +189,7 @@ button{font:inherit;color:inherit}
 
   // ── Pantallas propias ──
   function pintarInicio() {
+    if (embebido) { el.panel.innerHTML = '<div class="inicio"><p style="margin:0">Escribe un enlace arriba (youtube.com, roblox.com…)</p></div>'; return; }
     el.panel.innerHTML = '<div class="inicio"><div class="logo">' + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>'
       + '</div><h1>Explora la web <span>a tu manera</span></h1><p>Sitios con su diseño real, sin anuncios que ejecuten código.</p><div class="accesos">'
       + ACCESOS.map(([n, d, c]) => '<button class="acceso" data-ir="' + esc(d) + '"><i style="background:' + c + '">' + esc(n[0]) + '</i><span>' + esc(n) + '</span></button>').join('')
@@ -225,6 +224,8 @@ button{font:inherit;color:inherit}
   }
 
   let embebido = false;
+  // Dentro de la app no hay buscador propio: el texto se busca con el buscador de la app
+  function buscarEnApp(q) { try { parent.postMessage({ dsBuscar: String(q || '') }, '*'); } catch (_) { avisar('Para buscar usa el buscador de la app'); } }
   function pintarFallo(msg, texto) {
     const u = /^https?:\/\//i.test(texto) ? texto : 'https://' + texto;
     el.vista.classList.remove('visible'); el.panel.classList.add('visible');
@@ -236,7 +237,7 @@ button{font:inherit;color:inherit}
     el.campo.blur(); cargando(true);
     try {
       const j = await pedir('/api/navegar/abrir?url=' + encodeURIComponent(texto) + (escritorio ? '&escritorio=1' : ''));
-      if (j.tipo === 'busqueda') return buscar(j.termino);
+      if (j.tipo === 'busqueda') { if (embebido) { cargando(false); return buscarEnApp(j.termino || texto); } return buscar(j.termino); }
       if (j.tipo === 'bloqueada') { cargando(false); avisar(j.aviso || 'Página bloqueada'); return embebido ? pintarFallo(j.aviso || 'Página bloqueada', texto) : undefined; }
       empujar({ tipo: 'pagina', vista: j.vista_url, url: j.url_original, titulo: j.titulo, dominio: j.dominio });
     } catch (e) { cargando(false); avisar(e.message); if (embebido) pintarFallo(e.message, texto); }
@@ -304,7 +305,7 @@ button{font:inherit;color:inherit}
   // ?u=… abre una dirección o búsqueda al entrar (útil para enlazar desde tu app)
   const inicial = new URLSearchParams(location.search).get('u');
   if (inicial) {
-    embebido = true; document.body.classList.add('embebido');
+    embebido = true; document.body.classList.add('embebido'); el.campo.placeholder = 'Escribe un enlace';
     el.panel.classList.add('visible'); el.panel.innerHTML = '<div class="inicio"><p style="margin:0">Cargando…</p></div>';
     ir(inicial);
   } else empujar({ tipo: 'inicio' });

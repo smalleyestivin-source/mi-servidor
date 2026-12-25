@@ -168,6 +168,15 @@
     despertarBuscador();
     setInterval(despertarBuscador, 9 * 60 * 1000);
 
+    // Si en la vista completa se escribe texto (no un enlace), se cierra y se busca con el buscador de la app
+    window.addEventListener('message', function (ev) {
+        var d = ev && ev.data;
+        if (!d || typeof d.dsBuscar !== 'string' || !d.dsBuscar.trim()) return;
+        try { if (new URL(base()).origin !== ev.origin) return; } catch (e) { return; }
+        try { cerrar(); } catch (e) { /* nada */ }
+        window.postMessage({ __bwGoToDevHub: 1, query: d.dsBuscar.trim() }, '*');
+    });
+
     // ── Módulos opcionales (tamaño de la vista previa y ventanas flotantes). Si el servidor no responde, no pasa nada ──
     ['/ds-preview.js', '/ds-flotante.js', '/ds-enlace.js'].forEach(function (ruta) {
         try {
