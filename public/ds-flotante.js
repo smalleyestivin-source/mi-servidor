@@ -318,7 +318,7 @@
         if (o.tipo === 'video' || (!o.tipo && typeof window.dsYtId === 'function' && window.dsYtId(u))) return videoUrl(u, o.titulo);
         if (esAdulto(u)) { aviso('Contenido no permitido'); return false; }
         if (o.tipo === 'img') { ventana({ tipo: 'img', url: u, titulo: o.titulo }); return true; }
-        if (window.MiVista && typeof window.MiVista.sirveVista === 'function' && !window.MiVista.sirveVista(u)) return false;
+        if (!o.forzar && window.MiVista && typeof window.MiVista.sirveVista === 'function' && !window.MiVista.sirveVista(u)) return false;
         ventana({ tipo: 'web', url: u, titulo: o.titulo }); return true;
     }
     window.MiFlotante = { abrir: abrir };
