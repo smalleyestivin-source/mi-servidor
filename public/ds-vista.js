@@ -42,7 +42,7 @@
         barra.appendChild(el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', titulo || url));
         var fl = el('button', 'border:0;border-radius:10px;padding:8px 12px;background:#1f2a4d;color:#fff;font-size:14px;cursor:pointer', '⧉ Flotante');
         fl.setAttribute('aria-label', 'Dejar la página flotando');
-        fl.onclick = function () { if (window.MiFlotante && window.MiFlotante.abrir({ tipo: 'web', url: url, titulo: titulo })) cerrar(); };
+        fl.onclick = function () { if (window.MiFlotante && window.MiFlotante.abrir({ tipo: 'web', url: url, titulo: titulo, forzar: true })) cerrar(); };
         barra.appendChild(fl);
         var f = el('iframe', 'flex:1;border:0;width:100%;background:#fff');
         f.src = base() + '/navegador?u=' + encodeURIComponent(url);
@@ -167,6 +167,15 @@
     }
     despertarBuscador();
     setInterval(despertarBuscador, 9 * 60 * 1000);
+
+    // Sitios que la app marca como "bloqueados" para el navegador: en vez de la pantalla de error se abre la vista completa
+    // (muestra lo que se pueda, con atrás/adelante y el botón Flotante). La app lo llama desde bwShowBlocked.
+    window.dsVB = function (url, frameId) {
+        try {
+            if (frameId !== 'devhub-bw-frame' || !/^https?:\/\//i.test(String(url)) || esAdulto(url)) return false;
+            return abrir(String(url), String(url));
+        } catch (e) { return false; }
+    };
 
     // Si en la vista completa se escribe texto (no un enlace), se cierra y se busca con el buscador de la app
     window.addEventListener('message', function (ev) {
