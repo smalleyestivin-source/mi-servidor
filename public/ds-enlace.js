@@ -31,11 +31,25 @@
             setTimeout(function () { d.remove(); }, 2600);
         } catch (e) { /* nada */ }
     }
+    // Sitios que no se pueden mostrar dentro de otra página (la web lo prohíbe) o que dibujan todo con JavaScript.
+    // En la versión web se abren en el navegador del teléfono; en el APK, MiNativoAbrir los carga por dentro.
+    var FUERA = /(^|\.)(tiktok|instagram|facebook|fb|x|twitter|roblox|claude|chatgpt|openai|netflix|spotify|twitch|discord|whatsapp|web\.whatsapp|snapchat|pinterest|reddit|linkedin|youtube|youtu|google|gmail|amazon|disneyplus|primevideo|hbomax|max)\.(com|be|ai|tv|me|gg)$/i;
+    function debeAbrirFuera(url) {
+        try {
+            var h = new URL(url).hostname.replace(/^www\./, '');
+            if (!FUERA.test(h)) return false;
+            if (typeof window.dsYtId === 'function' && window.dsYtId(url)) return false;   // video de YouTube: va al video flotante
+            return true;
+        } catch (e) { return false; }
+    }
     function abrir(texto) {
         var url = normalizar(texto);
         try { new URL(url); } catch (e) { return false; }
         try { if (typeof window.dsEsAdulto === 'function' && window.dsEsAdulto(url)) { aviso('Sitio bloqueado por el filtro'); return true; } } catch (e) { aviso('Sitio bloqueado por el filtro'); return true; }
         try { if (typeof window.MiNativoAbrir === 'function' && window.MiNativoAbrir(url) === true) return true; } catch (e) { /* sigue en web */ }
+        if (debeAbrirFuera(url)) {
+            try { if (window.open(url, '_blank', 'noopener')) { aviso('Este sitio no se puede mostrar dentro de la app. Se abrió en tu navegador.'); return true; } } catch (e) { /* sigue por dentro */ }
+        }
         if (typeof window.openDevHubBrowser === 'function') { window.openDevHubBrowser(url); return true; }
         return false;
     }
