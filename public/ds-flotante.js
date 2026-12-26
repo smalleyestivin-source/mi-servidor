@@ -32,7 +32,13 @@
         function rect() { var r = box.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }
         function pintar() {
             raf = 0;
-            if (cur) box.style.transform = 'translate(' + cur.dx + 'px,' + cur.dy + 'px) scale(' + cur.kx + ',' + cur.ky + ')';
+            if (!cur) return;
+            if (cfg.directo && cur.kx === 1 && cur.ky === 1) {   // mover sin transform: la página de dentro no se congela
+                box.style.right = 'auto'; box.style.bottom = 'auto';
+                box.style.left = Math.round(base.l + cur.dx) + 'px'; box.style.top = Math.round(base.t + cur.dy) + 'px';
+                return;
+            }
+            box.style.transform = 'translate(' + cur.dx + 'px,' + cur.dy + 'px) scale(' + cur.kx + ',' + cur.ky + ')';
         }
         function pedir() { if (!raf) raf = requestAnimationFrame(pintar); }
         function fijar() {   // pasa lo visto con transform al tamaño y posición reales
@@ -47,13 +53,14 @@
                 if (cfg.freeH) s.height = Math.round(base.h * cur.ky) + 'px';
             }
             cur = null;
+            void box.offsetHeight;   // fuerza a repintar lo de dentro
             if (cfg.onEnd) cfg.onEnd();
         }
         function init() {
             fijar();
             var ids = Object.keys(pts);
             base = rect();
-            box.style.transformOrigin = '0 0'; box.style.willChange = 'transform';
+            if (!(cfg.directo && ids.length === 1)) { box.style.transformOrigin = '0 0'; box.style.willChange = 'transform'; }
             if (ids.length === 1) {
                 var p = pts[ids[0]];
                 g = { m: 'drag', ox: p.x - base.l, oy: p.y - base.t };
@@ -257,14 +264,14 @@
     }
 
     // ── Ventanas flotantes genéricas (web y foto) ──
-    var PRESET = { web: { w: 380, h: 520 }, img: { w: 300, h: 340 } };
+    var PRESET = { web: { w: Math.min(Math.round(innerWidth * 0.92), 560), h: Math.round(innerHeight * 0.62) }, img: { w: 300, h: 340 } };
     function ventana(o) {
-        var def = PRESET[o.tipo] || PRESET.web, sv = ls('sz_' + o.tipo) || {};
+        var def = PRESET[o.tipo] || PRESET.web, sv = ls('sz2_' + o.tipo) || {};
         var W = clamp(sv.w || def.w, 220, innerWidth - 16), H = clamp(sv.h || def.h, 180, innerHeight - 60), n = cuenta++ % 5;
         var box = el('div', 'position:fixed;z-index:' + (++Z) + ';left:' + Math.max(8, innerWidth - W - 12 - n * 24) + 'px;top:' + Math.max(8, innerHeight - H - 84 - n * 24) + 'px;width:' + W + 'px;height:' + H + 'px;display:flex;flex-direction:column;overflow:hidden;background:#0b1020;border:1.5px solid #243058;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);font-family:system-ui,sans-serif');
         box.className = 'ds-fl-win';
         box.addEventListener('pointerdown', function () { box.style.zIndex = String(++Z); }, true);
-        var bar = el('div', 'display:flex;align-items:center;gap:2px;padding:4px 6px 4px 12px;background:#121a33;color:#e8ecff;cursor:move;user-select:none;-webkit-user-select:none;flex:none;touch-action:none');
+        var bar = el('div', 'display:flex;align-items:center;gap:2px;padding:8px 6px 8px 12px;background:#121a33;color:#e8ecff;cursor:move;user-select:none;-webkit-user-select:none;flex:none;touch-action:none');
         bar.appendChild(el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600', o.titulo || o.url));
         var bx = el('button', 'border:0;background:transparent;color:inherit;min-width:32px;min-height:28px;padding:0;border-radius:8px;font-size:17px;cursor:pointer', '✕');
         bx.type = 'button'; bx.title = 'Cerrar'; bx.setAttribute('aria-label', 'Cerrar');
@@ -285,10 +292,10 @@
         cuerpo.appendChild(sh);
         box.appendChild(bar); box.appendChild(cuerpo);
         var cfg = cfgBase(box, {
-            minW: 220, minH: 180, freeH: true,
+            minW: 220, minH: 180, freeH: true, directo: o.tipo !== 'img',
             accept: function (t) { return sh.contains(t) || (bar.contains(t) && !(t.closest && t.closest('button'))); },
             onTap: function (t) { if (o.tipo !== 'img' && sh.contains(t)) sh.liberar(); },
-            onEnd: function () { var r = box.getBoundingClientRect(); ls('sz_' + o.tipo, { w: Math.round(r.width), h: Math.round(r.height) }); }
+            onEnd: function () { var r = box.getBoundingClientRect(); ls('sz2_' + o.tipo, { w: Math.round(r.width), h: Math.round(r.height) }); }
         });
         gestos(box, cfg);
         cuerpo.appendChild(esquina(box, cfg));
