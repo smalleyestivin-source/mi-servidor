@@ -36,6 +36,7 @@
         try { new URL(url); } catch (e) { return false; }
         try { if (typeof window.dsEsAdulto === 'function' && window.dsEsAdulto(url)) { aviso('Sitio bloqueado por el filtro'); return true; } } catch (e) { aviso('Sitio bloqueado por el filtro'); return true; }
         try { if (typeof window.MiNativoAbrir === 'function' && window.MiNativoAbrir(url) === true) return true; } catch (e) { /* sigue en web */ }
+        try { if (typeof window.trackSiteVisit === 'function') window.trackSiteVisit(url); } catch (e) { /* nada */ }
         if (typeof window.openDevHubBrowser === 'function') { window.openDevHubBrowser(url); return true; }
         return false;
     }
