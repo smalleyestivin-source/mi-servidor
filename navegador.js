@@ -523,6 +523,7 @@ async function turno(fn) {
   try { return await fn(); } finally { enCurso--; const sig = espera.shift(); if (sig) sig(); }
 }
 
+const APPS_JS = /(^|\.)(chatgpt\.com|openai\.com|claude\.ai|x\.com|twitter\.com|instagram\.com|facebook\.com|tiktok\.com|roblox\.com|netflix\.com|spotify\.com|discord\.com|whatsapp\.com|mail\.google\.com|docs\.google\.com|drive\.google\.com|maps\.google\.com|canva\.com|figma\.com|notion\.so|twitch\.tv|reddit\.com|linkedin\.com|pinterest\.com|snapchat\.com|youtube\.com)$/i;
 const textoVisible = (html) => html.replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&[#\w]+;/g, ' ').replace(/\s+/g, ' ').trim().length;
 
 /**
@@ -579,7 +580,10 @@ async function armarPagina(urlTexto, opc) {
     const css = await Promise.all(tareas);
     let html = partes.join('').replace(/\u0000T(\d+)\u0000/g, (m, k) => (css[Number(k)] || '').replace(/<\/style/gi, '<\\/style'));
 
-    if (meta.scripts > 0 && textoVisible(html) < 200) {
+    // Apps que se arman con JavaScript: sin ejecutarlo se ven rotas (texto encimado, sin diseño). Mejor avisar con claridad.
+    const texto = textoVisible(html);
+    const esApp = APPS_JS.test(final.hostname.replace(/^www\./, '')) || (meta.scripts >= 10 && texto < 600);
+    if (meta.scripts > 0 && (texto < 200 || esApp)) {
       return { exito: false, tipo: 'requiere_js', titulo, dominio, url_original: d.url,
         error: 'Este sitio es una aplicación que se dibuja con JavaScript, por eso no se puede mostrar en la vista completa.' };
     }
