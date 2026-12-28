@@ -195,4 +195,18 @@
             document.head.appendChild(sp);
         } catch (e) { /* sin módulo */ }
     });
+
+    // ── Diseño de resultados: se carga desde el repositorio codeide-modulos (fijado a una versión; si falla, nada cambia) ──
+    (function () {
+        var V = '0b173d0fb43d361b89f658d7757efd5d581a29f2', n = 0;
+        var fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/resultados.js',
+                       'https://smalleyestivin-source.github.io/codeide-modulos/resultados.js'];
+        function cargar() {
+            if (n >= fuentes.length || window.CideResultados) return;
+            var s = document.createElement('script');
+            s.src = fuentes[n++]; s.defer = true; s.onerror = cargar;
+            document.head.appendChild(s);
+        }
+        try { cargar(); } catch (e) { /* sin diseño nuevo */ }
+    })();
 })();
