@@ -198,7 +198,7 @@
 
     // ── Diseño de resultados: se carga desde el repositorio codeide-modulos (fijado a una versión; si falla, nada cambia) ──
     (function () {
-        var V = '0b173d0fb43d361b89f658d7757efd5d581a29f2', n = 0;
+        var V = '2be4c1faaef6faaf25ffe29c0413e3086c59a9ff', n = 0;
         var fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/resultados.js',
                        'https://smalleyestivin-source.github.io/codeide-modulos/resultados.js'];
         function cargar() {
