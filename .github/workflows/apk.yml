@@ -1,0 +1,102 @@
+name: Build APK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APK: miapp-${{ github.run_number }}.apk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Preparar la web
+        run: |
+          WEB=www
+          if [ -f www/package.json ] && grep -q '"build"' www/package.json; then
+            (cd www && npm install --no-audit --no-fund && npm run build)
+            for d in dist build out public; do if [ -f "www/$d/index.html" ]; then WEB="www/$d"; break; fi; done
+          fi
+          echo "WEB=$WEB" >> "$GITHUB_ENV"
+      - name: Botón atrás de la app
+        run: |
+          cat > "$WEB/cide-native.js" <<'JS'
+          (function(){
+          var C=window.Capacitor,App=C&&C.Plugins&&C.Plugins.App;if(!App||!App.addListener)return;
+          var last=0;
+          function vis(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=="none"&&s.visibility!=="hidden";}
+          function toast(t){var d=document.createElement("div");d.textContent=t;d.style.cssText="position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;padding:10px 16px;border-radius:20px;font:14px sans-serif;z-index:2147483647;pointer-events:none";document.body.appendChild(d);setTimeout(function(){d.remove();},1800);}
+          function closeTop(){
+            var vw=innerWidth,vh=innerHeight,q="dialog[open],[aria-modal=true],[role=dialog],[class*=modal],[class*=drawer],[class*=sheet],[class*=popup],[class*=overlay],[class*=sidebar],[class*=menu]";
+            var l=[].slice.call(document.querySelectorAll(q)).filter(function(e){if(!vis(e))return false;var r=e.getBoundingClientRect();return e.matches("dialog[open],[aria-modal=true]")||(getComputedStyle(e).position==="fixed"&&r.width*r.height>0.35*vw*vh);});
+            if(!l.length)return false;
+            var el=l[l.length-1];
+            if(el.tagName==="DIALOG"&&el.close){el.close();return true;}
+            var b=el.querySelector("[data-close],[data-dismiss],.close,.btn-close,.modal-close,[aria-label*=cerrar i],[aria-label*=close i]");
+            if(b&&vis(b)){b.click();return true;}
+            var ch=false;["open","show","active","visible","is-open","opened"].forEach(function(c){if(el.classList.contains(c)){el.classList.remove(c);ch=true;}});
+            return ch;
+          }
+          App.addListener("backButton",function(ev){
+            if(!document.dispatchEvent(new CustomEvent("cide:back",{cancelable:true})))return;
+            if(closeTop())return;
+            if(ev&&ev.canGoBack){history.back();return;}
+            var n=Date.now();if(n-last<2000){App.exitApp();return;}
+            last=n;toast("Presiona otra vez para salir");
+          });
+          })();
+          JS
+          if grep -qi "</body>" "$WEB/index.html"; then sed -i 's#</body>#<script src="cide-native.js"></script></body>#I' "$WEB/index.html"; else echo '<script src="cide-native.js"></script>' >> "$WEB/index.html"; fi
+      - name: Crear proyecto Android
+        run: |
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6
+          npx cap init "Mi App" "com.codeide.miapp" --web-dir="$WEB"
+          npx cap add android
+          npx cap sync android
+      - name: Permisos, orientación y versión
+        env:
+          PERMS: "ACCESS_NETWORK_STATE RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE VIBRATE POST_NOTIFICATIONS"
+          ORI: ""
+          VER: "1.0.0"
+          RUN: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os,re
+          p="android/app/src/main/AndroidManifest.xml"
+          s=open(p,encoding="utf-8").read()
+          add="".join('    <uses-permission android:name="android.permission.%s" />'%x+chr(10) for x in os.environ["PERMS"].split() if "android.permission."+x not in s)
+          s=s.replace("<application",add+"    <application",1)
+          ori=os.environ["ORI"]
+          if ori: s=s.replace("<activity",'<activity android:screenOrientation="'+ori+'"',1)
+          open(p,"w",encoding="utf-8").write(s)
+          g="android/app/build.gradle"
+          t=open(g,encoding="utf-8").read()
+          t=re.sub(r'versionName ".*?"','versionName "'+os.environ["VER"]+'"',t)
+          t=re.sub(r'versionCode [0-9]+','versionCode '+os.environ["RUN"],t)
+          open(g,"w",encoding="utf-8").write(t)
+          PY
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Renombrar APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "$APK"
+      - name: Publicar APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: APK ${{ github.run_number }}
+          files: ${{ env.APK }}
+      - name: Guardar para descargar en la app
+        run: |
+          mkdir out && split -b 800k -d -a 3 "$APK" "out/$APK.part-" && cd out
+          git init -q -b apk-builds && git add . && git -c user.name=a -c user.email=a@a.a commit -q -m APK
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" apk-builds
