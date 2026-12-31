@@ -190,7 +190,7 @@
     ['/ds-preview.js', '/ds-flotante.js', '/ds-enlace.js', '/ds-pestanas.js', '/ds-cuenta.js'].forEach(function (ruta) {
         try {
             var sp = document.createElement('script');
-            sp.src = base() + ruta + '?v=20261223';
+            sp.src = base() + ruta + '?v=20261231';
             sp.defer = true;
             document.head.appendChild(sp);
         } catch (e) { /* sin módulo */ }
