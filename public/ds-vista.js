@@ -207,7 +207,7 @@
         } catch (e) { /* nada */ }
     })();
     (function () {
-        var V = '2bd501f1568b79a36be015cb3dd32db359101e5c', n = 0;
+        var V = '52f1dd30af65e3427afac5d655ab37b0000b5090', n = 0;
         var fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/resultados.js',
                        'https://smalleyestivin-source.github.io/codeide-modulos/resultados.js'];
         function cargar() {

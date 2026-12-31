@@ -84,11 +84,11 @@ function embedPeerTube(host, uuid) {
 async function buscarDailymotion(q, limite, pagina, seguro) {
     const p = new URLSearchParams({
         search: q, limit: String(limite), page: String(pagina), sort: 'relevance',
-        fields: 'id,title,thumbnail_360_url,duration,owner.screenname',
+        fields: 'id,title,thumbnail_360_url,duration,owner.screenname,allow_embed,private',
     });
     if (seguro) p.set('family_filter', '1');
     const data = await pedirJson('https://api.dailymotion.com/videos?' + p.toString());
-    return (data.list || []).map((v) => {
+    return (data.list || []).filter((v) => v.allow_embed !== false && !v.private).map((v) => {
         const embed = embedDailymotion(v.id);
         if (!embed) return null;
         const canal = texto(v['owner.screenname'], 80);
