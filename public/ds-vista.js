@@ -198,6 +198,15 @@
 
     // ── Diseño de resultados: se carga desde el repositorio codeide-modulos (fijado a una versión; si falla, nada cambia) ──
     (function () {
+        // Mientras el diseño nuevo no está cargado, los resultados quedan ocultos (así nunca se ve el diseño viejo). Si no carga en 9 s, se muestran tal cual.
+        try {
+            var h = document.createElement('style'); h.id = 'cide-res-oculto';
+            h.textContent = '.ds-res-item:not(.rv){visibility:hidden}';
+            document.head.appendChild(h);
+            setTimeout(function () { if (!window.CideResultados && h.parentNode) h.remove(); }, 9000);
+        } catch (e) { /* nada */ }
+    })();
+    (function () {
         var V = '2bd501f1568b79a36be015cb3dd32db359101e5c', n = 0;
         var fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/resultados.js',
                        'https://smalleyestivin-source.github.io/codeide-modulos/resultados.js'];
