@@ -207,7 +207,7 @@
         } catch (e) { /* nada */ }
     })();
     (function () {
-        var V = '040212a270a5cd1e270c3ea5d61c36020bf2a71a';
+        var V = 'e37030f3f0d70160e73b71f68e06cbac8c41f618';
         function cargarModulo(archivo, listo) {
             var n = 0, fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/' + archivo,
                                   'https://smalleyestivin-source.github.io/codeide-modulos/' + archivo];
