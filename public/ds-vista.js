@@ -207,15 +207,18 @@
         } catch (e) { /* nada */ }
     })();
     (function () {
-        var V = '590d38a375232b1c57da8cb0ccb28b7990162bb6', n = 0;
-        var fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/resultados.js',
-                       'https://smalleyestivin-source.github.io/codeide-modulos/resultados.js'];
-        function cargar() {
-            if (n >= fuentes.length || window.CideResultados) return;
-            var s = document.createElement('script');
-            s.src = fuentes[n++]; s.defer = true; s.onerror = cargar;
-            document.head.appendChild(s);
+        var V = '040212a270a5cd1e270c3ea5d61c36020bf2a71a';
+        function cargarModulo(archivo, listo) {
+            var n = 0, fuentes = ['https://cdn.jsdelivr.net/gh/smalleyestivin-source/codeide-modulos@' + V + '/' + archivo,
+                                  'https://smalleyestivin-source.github.io/codeide-modulos/' + archivo];
+            (function cargar() {
+                if (n >= fuentes.length || listo()) return;
+                var s = document.createElement('script');
+                s.src = fuentes[n++]; s.defer = true; s.onerror = cargar;
+                document.head.appendChild(s);
+            })();
         }
-        try { cargar(); } catch (e) { /* sin diseño nuevo */ }
+        try { cargarModulo('filtro-adulto.js', function () { return !!window.CideFiltro; }); } catch (e) { /* nada */ }
+        try { cargarModulo('resultados.js', function () { return !!window.CideResultados; }); } catch (e) { /* sin diseño nuevo */ }
     })();
 })();
